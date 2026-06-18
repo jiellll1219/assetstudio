@@ -11,6 +11,7 @@ namespace AssetStudio.GUI
         public UnityCNForm()
         {
             InitializeComponent();
+            LocaleCN.LocalizeForm(this);
 
             var keys = UnityCNManager.GetEntries();
 

@@ -97,7 +97,7 @@ namespace AssetStudio
         {
             foreach (var file in files)
             {
-                Logger.Verbose($"caching {file} path and name to filter out duplicates");
+                Logger.Verbose($"缓存 {file} 路径和名称以过滤重复项");
                 importFiles.Add(file);
                 importFilesHash.TryAdd(Path.GetFileName(file), 0);
             }
@@ -114,7 +114,7 @@ namespace AssetStudio
             {
                 if (tokenSource.IsCancellationRequested)
                 {
-                    Logger.Info("Loading files has been aborted !!");
+                    Logger.Info(Locale.T("Loading files has been aborted !!"));
                     break;
                 }
 
@@ -150,7 +150,7 @@ namespace AssetStudio
                 }
                 catch (OperationCanceledException)
                 {
-                    Logger.Info("Loading files has been aborted !!");
+                    Logger.Info(Locale.T("Loading files has been aborted !!"));
                     break;
                 }
 
@@ -186,11 +186,11 @@ namespace AssetStudio
                 var globalGameManagersFiles = Directory.GetFiles(path, "globalgamemanagers", SearchOption.AllDirectories);
                 if (globalGameManagersFiles.Length > 0)
                 {
-                    Logger.Verbose($"Found globalgamemanagers at {globalGameManagersFiles[0]}, attempting to extract version");
+                    Logger.Verbose($"找到 globalgamemanagers 于 {globalGameManagersFiles[0]}，尝试提取版本");
                     detectedFolderVersion = TryExtractVersionFromFile(globalGameManagersFiles[0]);
                     if (!string.IsNullOrEmpty(detectedFolderVersion))
                     {
-                        Logger.Info($"Detected Unity version from globalgamemanagers: {detectedFolderVersion}");
+                        Logger.Info($"从 globalgamemanagers 检测到 Unity 版本：{detectedFolderVersion}");
                         return;
                     }
                 }
@@ -199,11 +199,11 @@ namespace AssetStudio
                 var dataUnity3dFiles = Directory.GetFiles(path, "data.unity3d", SearchOption.AllDirectories);
                 if (dataUnity3dFiles.Length > 0)
                 {
-                    Logger.Verbose($"Found data.unity3d at {dataUnity3dFiles[0]}, attempting to extract version");
+                    Logger.Verbose($"找到 data.unity3d 于 {dataUnity3dFiles[0]}，尝试提取版本");
                     detectedFolderVersion = TryExtractVersionFromBundle(dataUnity3dFiles[0]);
                     if (!string.IsNullOrEmpty(detectedFolderVersion))
                     {
-                        Logger.Info($"Detected Unity version from data.unity3d: {detectedFolderVersion}");
+                        Logger.Info($"从 data.unity3d 检测到 Unity 版本：{detectedFolderVersion}");
                         return;
                     }
                 }
@@ -212,11 +212,11 @@ namespace AssetStudio
                 var bundleFiles = Directory.GetFiles(path, "*.unity3d", SearchOption.TopDirectoryOnly);
                 foreach (var bundleFile in bundleFiles.Take(3)) // Check first 3 bundles
                 {
-                    Logger.Verbose($"Checking bundle {bundleFile} for Unity version");
+                    Logger.Verbose($"检查 Bundle {bundleFile} 的 Unity 版本");
                     detectedFolderVersion = TryExtractVersionFromBundle(bundleFile);
                     if (!string.IsNullOrEmpty(detectedFolderVersion))
                     {
-                        Logger.Info($"Detected Unity version from {Path.GetFileName(bundleFile)}: {detectedFolderVersion}");
+                        Logger.Info($"{Locale.T("Detected Unity version from ")}{Path.GetFileName(bundleFile)}：{detectedFolderVersion}");
                         return;
                     }
                 }
@@ -225,18 +225,18 @@ namespace AssetStudio
                 var dotBundleFiles = Directory.GetFiles(path, "*.bundle", SearchOption.AllDirectories);
                 foreach (var bundleFile in dotBundleFiles.Take(5)) // Check first 5 bundles
                 {
-                    Logger.Verbose($"Checking .bundle file {bundleFile} for Unity version");
+                    Logger.Verbose($"检查 .bundle 文件 {bundleFile} 的 Unity 版本");
                     detectedFolderVersion = TryExtractVersionFromBundle(bundleFile);
                     if (!string.IsNullOrEmpty(detectedFolderVersion))
                     {
-                        Logger.Info($"Detected Unity version from {Path.GetFileName(bundleFile)}: {detectedFolderVersion}");
+                        Logger.Info($"{Locale.T("Detected Unity version from ")}{Path.GetFileName(bundleFile)}：{detectedFolderVersion}");
                         return;
                     }
                 }
             }
             catch (Exception e)
             {
-                Logger.Verbose($"Error detecting Unity version from folder: {e.Message}");
+                Logger.Verbose($"检测文件夹中的 Unity 版本时出错：{e.Message}");
             }
         }
 
@@ -258,7 +258,7 @@ namespace AssetStudio
             }
             catch (Exception e)
             {
-                Logger.Verbose($"Error reading {filePath}: {e.Message}");
+                Logger.Verbose($"读取 {filePath} 时出错：{e.Message}");
             }
             return null;
         }
@@ -281,7 +281,7 @@ namespace AssetStudio
             }
             catch (Exception e)
             {
-                Logger.Verbose($"Error reading bundle {filePath}: {e.Message}");
+                Logger.Verbose($"读取 Bundle {filePath} 时出错：{e.Message}");
             }
             return null;
         }
@@ -334,12 +334,12 @@ namespace AssetStudio
             // The bundle version will be loaded anyway and has the correct structure
             if (reader.FullPath.Contains("_unpacked") && reader.FileName.StartsWith("CAB-"))
             {
-                Logger.Verbose($"Skipping unpacked CAB file {reader.FullPath} (will load from bundle instead)");
+                Logger.Verbose($"跳过已解包的 CAB 文件 {reader.FullPath}（将改从 Bundle 加载）");
                 reader.Dispose();
                 return;
             }
 
-            Logger.Info($"Loading {reader.FullPath}");
+            Logger.Info($"{Locale.T("Loading ")}{reader.FullPath}");
             try
             {
                 var assetsFile = new SerializedFile(reader, this);
@@ -352,28 +352,23 @@ namespace AssetStudio
                     if (existingIndex >= 0)
                     {
                         var existing = assetsFileList[existingIndex];
-                        // Replace standalone version with bundle version
-                        // Bundle versions have correct object data while standalone CAB files may be stripped/incomplete
                         if (existing.IsFromBundle && !assetsFile.IsFromBundle)
                         {
-                            // New file is standalone, existing is from bundle - keep bundle version
-                            Logger.Info($"Skipping standalone version of {reader.FileName} (already have bundle version)");
+                            Logger.Info($"{Locale.T("Skipping standalone version of ")}{reader.FileName} (已拥有 Bundle 版本)");
                             reader.Dispose();
                             return;
                         }
                         else if (!existing.IsFromBundle && assetsFile.IsFromBundle)
                         {
-                            // New file is from bundle, existing is standalone - replace with bundle
-                            Logger.Info($"Replacing standalone version of {reader.FileName} with bundle version");
+                            Logger.Info($"{Locale.T("Replacing standalone version of ")}{reader.FileName} 为 Bundle 版本");
                             assetsFileList[existingIndex] = assetsFile;
                             existing.reader?.Dispose();
                         }
                         else
                         {
-                            // Both from same source type - keep existing
-                            Logger.Info($"Skipping {reader.FullPath} (already have {(existing.IsFromBundle ? "bundle" : "standalone")} version)");
+                            Logger.Info($"{Locale.T("Skipping ")}{reader.FullPath} (已拥有 {(existing.IsFromBundle ? "bundle" : "standalone")} 版本)");
                             reader.Dispose();
-                            return; // Don't process externals for skipped file
+                            return;
                         }
                     }
                     else
@@ -386,7 +381,7 @@ namespace AssetStudio
 
                 foreach (var sharedFile in assetsFile.m_Externals)
                 {
-                    Logger.Verbose($"{assetsFile.fileName} needs external file {sharedFile.fileName}, attempting to look it up...");
+                    Logger.Verbose($"{assetsFile.fileName} 需要外部文件 {sharedFile.fileName}，正在查找...");
                     var sharedFileName = sharedFile.fileName;
 
                     // Thread-safe check - TryAdd returns false if key already exists
@@ -400,7 +395,7 @@ namespace AssetStudio
                                 var findFiles = Directory.GetFiles(Path.GetDirectoryName(reader.FullPath), sharedFileName, SearchOption.AllDirectories);
                                 if (findFiles.Length > 0)
                                 {
-                                    Logger.Verbose($"Found {findFiles.Length} matching files, picking first file {findFiles[0]} !!");
+                                    Logger.Verbose($"找到 {findFiles.Length} 个匹配文件，选择第一个 {findFiles[0]} !!");
                                     sharedFilePath = findFiles[0];
                                 }
                             }
@@ -413,7 +408,7 @@ namespace AssetStudio
                             }
                             else
                             {
-                                Logger.Verbose("Nothing was found, caching into non existant files to avoid repeated searching !!");
+                            Logger.Verbose("未找到任何内容，缓存到不存在文件以避免重复搜索 !!");
                                 noexistFiles.TryAdd(sharedFilePath, 0);
                             }
                         }
@@ -422,14 +417,14 @@ namespace AssetStudio
             }
             catch (Exception e)
             {
-                Logger.Error($"Error while reading assets file {reader.FullPath}", e);
+                Logger.Error($"{Locale.T("Error while reading assets file ")}{reader.FullPath}", e);
                 reader.Dispose();
             }
         }
 
         private void LoadAssetsFromMemory(FileReader reader, string originalPath, string unityVersion = null, long originalOffset = 0)
         {
-            Logger.Verbose($"Loading asset file {reader.FileName} with version {unityVersion} from {originalPath} at offset 0x{originalOffset:X8}");
+            Logger.Verbose($"从 {originalPath} 加载资源文件 {reader.FileName}，版本 {unityVersion}，偏移 0x{originalOffset:X8}");
 
             try
             {
@@ -456,14 +451,13 @@ namespace AssetStudio
                         // Bundle versions have correct object data while standalone CAB files may be stripped/incomplete
                         if (!existing.IsFromBundle && assetsFile.IsFromBundle)
                         {
-                            Logger.Info($"Replacing standalone version of {reader.FileName} with bundle version");
+                            Logger.Info($"{Locale.T("Replacing standalone version of ")}{reader.FileName} 为 Bundle 版本");
                             assetsFileList[existingIndex] = assetsFile;
                             existing.reader?.Dispose();
                         }
                         else
                         {
-                            // Existing is from bundle or both from same source - keep existing
-                            Logger.Info($"Skipping {originalPath} ({reader.FileName}) - already have {(existing.IsFromBundle ? "bundle" : "standalone")} version");
+                            Logger.Info($"{Locale.T("Skipping ")}{originalPath} ({reader.FileName}) - 已拥有 {(existing.IsFromBundle ? "bundle" : "standalone")} 版本");
                             return; // Don't add duplicate
                         }
                     }
@@ -477,7 +471,7 @@ namespace AssetStudio
             }
             catch (Exception e)
             {
-                Logger.Error($"Error while reading assets file {reader.FullPath} from {Path.GetFileName(originalPath)}", e);
+                Logger.Error($"{Locale.T("Error while reading assets file ")}{reader.FullPath} 来自 {Path.GetFileName(originalPath)}", e);
                 resourceFileReaders.TryAdd(reader.FileName, reader);
             }
         }
@@ -486,13 +480,12 @@ namespace AssetStudio
         {
             if (log)
             {
-                Logger.Info("Loading " + reader.FullPath);
+                Logger.Info(Locale.T("Loading ") + reader.FullPath);
             }
             try
             {
                 var bundleFile = new BundleFile(reader, Game);
 
-                // Priority 2: Extract Unity version from bundle header if available (thread-safe)
                 if (!string.IsNullOrEmpty(bundleFile.m_Header.unityRevision))
                 {
                     lock (versionDetectionLock)
@@ -500,7 +493,7 @@ namespace AssetStudio
                         if (string.IsNullOrEmpty(detectedFolderVersion))
                         {
                             detectedFolderVersion = bundleFile.m_Header.unityRevision;
-                            Logger.Info($"Detected Unity version from bundle: {detectedFolderVersion}");
+                            Logger.Info($"{Locale.T("Detected Unity version from bundle: ")}{detectedFolderVersion}");
                         }
                     }
                 }
@@ -515,21 +508,21 @@ namespace AssetStudio
                     }
                     else
                     {
-                        Logger.Verbose("Caching resource stream");
+                        Logger.Verbose("缓存资源流");
                         resourceFileReaders.TryAdd(file.fileName, subReader); //TODO
                     }
                 }
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Mr0k)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"{Locale.T("Game type mismatch, Expected ")}{nameof(Mr0k)}{Locale.T(" but got ")}{Game.Name} ({Game.GetType().Name}){Locale.T(" !!(Game type mismatch)")}");
             }
             catch (Exception e)
             {
-                var str = $"Error while reading bundle file {reader.FullPath}";
+                var str = $"{Locale.T("Error while reading bundle file ")}{reader.FullPath}";
                 if (originalPath != null)
                 {
-                    str += $" from {Path.GetFileName(originalPath)}";
+                    str += $" 来自 {Path.GetFileName(originalPath)}";
                 }
                 Logger.Error(str, e);
             }
@@ -541,7 +534,7 @@ namespace AssetStudio
 
         private void LoadWebFile(FileReader reader)
         {
-            Logger.Info("Loading " + reader.FullPath);
+            Logger.Info(Locale.T("Loading ") + reader.FullPath);
             try
             {
                 var webFile = new WebFile(reader);
@@ -561,7 +554,7 @@ namespace AssetStudio
                             LoadWebFile(subReader);
                             break;
                         case FileType.ResourceFile:
-                            Logger.Verbose("Caching resource stream");
+                            Logger.Verbose("缓存资源流");
                             resourceFileReaders.TryAdd(file.fileName, subReader); //TODO
                             break;
                     }
@@ -569,7 +562,7 @@ namespace AssetStudio
             }
             catch (Exception e)
             {
-                Logger.Error($"Error while reading web file {reader.FullPath}", e);
+                Logger.Error($"{Locale.T("Error while reading web file ")}{reader.FullPath}", e);
             }
             finally
             {
@@ -579,13 +572,13 @@ namespace AssetStudio
 
         private void LoadZipFile(FileReader reader)
         {
-            Logger.Info("Loading " + reader.FileName);
+            Logger.Info(Locale.T("Loading ") + reader.FileName);
             try
             {
                 using (ZipArchive archive = new ZipArchive(reader.BaseStream, ZipArchiveMode.Read))
                 {
                     List<string> splitFiles = new List<string>();
-                    Logger.Verbose("Register all files before parsing the assets so that the external references can be found and find split files");
+                    Logger.Verbose("注册所有文件后再解析资源，以便找到外部引用和分包文件");
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
                         if (entry.Name.Contains(".split"))
@@ -604,7 +597,7 @@ namespace AssetStudio
                         }
                     }
 
-                    Logger.Verbose("Merge split files and load the result");
+                    Logger.Verbose("合并分包文件并加载结果");
                     foreach (string basePath in splitFiles)
                     {
                         try
@@ -629,18 +622,18 @@ namespace AssetStudio
                         }
                         catch (Exception e)
                         {
-                            Logger.Error($"Error while reading zip split file {basePath}", e);
+                            Logger.Error($"{Locale.T("Error while reading zip split file ")}{basePath}", e);
                         }
                     }
 
-                    Logger.Verbose("Load all entries");
-                    Logger.Verbose($"Found {archive.Entries.Count} entries");
+                    Logger.Verbose("加载所有条目");
+                    Logger.Verbose($"找到 {archive.Entries.Count} 个条目");
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
                         try
                         {
                             string dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), reader.FileName, entry.FullName);
-                            Logger.Verbose("Create a new stream to store the deflated stream in and keep the data for later extraction");
+                            Logger.Verbose("创建新流以存储压缩流并保存数据供后续提取");
                             Stream streamReader = new MemoryStream();
                             using (Stream entryStream = entry.Open())
                             {
@@ -654,20 +647,20 @@ namespace AssetStudio
                             if (entryReader.FileType == FileType.ResourceFile)
                             {
                                 entryReader.Position = 0;
-                                Logger.Verbose("Caching resource file");
+                                Logger.Verbose("缓存资源文件");
                                 resourceFileReaders.TryAdd(entry.Name, entryReader);
                             }
                         }
                         catch (Exception e)
                         {
-                            Logger.Error($"Error while reading zip entry {entry.FullName}", e);
+                            Logger.Error($"{Locale.T("Error while reading zip entry ")}{entry.FullName}", e);
                         }
                     }
                 }
             }
             catch (Exception e)
             {
-                Logger.Error($"Error while reading zip file {reader.FileName}", e);
+                Logger.Error($"{Locale.T("Error while reading zip file ")}{reader.FileName}", e);
             }
             finally
             {
@@ -676,14 +669,14 @@ namespace AssetStudio
         }
         private void LoadBlockFile(FileReader reader)
         {
-            Logger.Info("Loading " + reader.FullPath);
+            Logger.Info(Locale.T("Loading ") + reader.FullPath);
             try
             {
                 using var stream = new OffsetStream(reader.BaseStream, 0);
                 foreach (var offset in stream.GetOffsets(reader.FullPath))
                 {
                     var name = offset.ToString("X8");
-                    Logger.Info($"Loading Block {name}");
+                    Logger.Info($"{Locale.T("Loading Block ")}{name}");
 
                     var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), name);
                     var subReader = new FileReader(dummyPath, stream, true);
@@ -704,7 +697,7 @@ namespace AssetStudio
             }
             catch (Exception e)
             {
-                Logger.Error($"Error while reading block file {reader.FileName}", e);
+                Logger.Error($"{Locale.T("Error while reading block file ")}{reader.FileName}", e);
             }
             finally
             {
@@ -713,14 +706,14 @@ namespace AssetStudio
         }
         private void LoadBlkFile(FileReader reader)
         {
-            Logger.Info("Loading " + reader.FullPath);
+            Logger.Info(Locale.T("Loading ") + reader.FullPath);
             try
             {
                 using var stream = BlkUtils.Decrypt(reader, (Blk)Game);
                 foreach (var offset in stream.GetOffsets(reader.FullPath))
                 {
                     var name = offset.ToString("X8");
-                    Logger.Info($"Loading Block {name}");
+                    Logger.Info($"{Locale.T("Loading Block ")}{name}");
 
                     var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), name);
                     var subReader = new FileReader(dummyPath, stream, true);
@@ -737,11 +730,11 @@ namespace AssetStudio
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Blk)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"{Locale.T("Game type mismatch, Expected ")}{nameof(Blk)}{Locale.T(" but got ")}{Game.Name} ({Game.GetType().Name}){Locale.T(" !!(Game type mismatch)")}");
             }
             catch (Exception e)
             {
-                Logger.Error($"Error while reading blk file {reader.FileName}", e);
+                Logger.Error($"{Locale.T("Error while reading blk file ")}{reader.FileName}", e);
             }
             finally
             {
@@ -752,12 +745,12 @@ namespace AssetStudio
         {
             if (log)
             {
-                Logger.Info("Loading " + reader.FullPath);
+                Logger.Info(Locale.T("Loading ") + reader.FullPath);
             }
             try
             {
                 var mhyFile = new MhyFile(reader, (Mhy)Game);
-                Logger.Verbose($"mhy total size: {mhyFile.m_Header.size:X8}");
+                Logger.Verbose($"mhy 总大小：{mhyFile.m_Header.size:X8}");
                 foreach (var file in mhyFile.fileList)
                 {
                     var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), file.fileName);
@@ -768,21 +761,21 @@ namespace AssetStudio
                     }
                     else
                     {
-                        Logger.Verbose("Caching resource stream");
+                        Logger.Verbose("缓存资源流");
                         resourceFileReaders.TryAdd(file.fileName, cabReader); //TODO
                     }
                 }
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Mhy)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"{Locale.T("Game type mismatch, Expected ")}{nameof(Mhy)}{Locale.T(" but got ")}{Game.Name} ({Game.GetType().Name}){Locale.T(" !!(Game type mismatch)")}");
             }
             catch (Exception e)
             {
-                var str = $"Error while reading mhy file {reader.FullPath}";
+                var str = $"{Locale.T("Error while reading mhy file ")}{reader.FullPath}";
                 if (originalPath != null)
                 {
-                    str += $" from {Path.GetFileName(originalPath)}";
+                    str += $" 来自 {Path.GetFileName(originalPath)}";
                 }
                 Logger.Error(str, e);
             }
@@ -796,7 +789,7 @@ namespace AssetStudio
         {
             if (log)
             {
-                Logger.Info("Loading " + reader.FullPath);
+                Logger.Info(Locale.T("Loading ") + reader.FullPath);
             }
             try
             {
@@ -811,17 +804,17 @@ namespace AssetStudio
                     }
                     else
                     {
-                        Logger.Verbose("Caching resource stream");
+                        Logger.Verbose("缓存资源流");
                         resourceFileReaders.TryAdd(file.fileName, cabReader); //TODO
                     }
                 }
             }
             catch (Exception e)
             {
-                var str = $"Error while reading Blb file {reader.FullPath}";
+                var str = $"{Locale.T("Error while reading Blb file ")}{reader.FullPath}";
                 if (originalPath != null)
                 {
-                    str += $" from {Path.GetFileName(originalPath)}";
+                    str += $" 来自 {Path.GetFileName(originalPath)}";
                 }
                 Logger.Error(str, e);
             }
@@ -848,13 +841,13 @@ namespace AssetStudio
 
                 if (!string.IsNullOrEmpty(version))
                 {
-                    Logger.Info($"Using detected Unity version for {assetsFile.fileName}: {version}");
+                    Logger.Info($"{Locale.T("Using detected Unity version for ")}{assetsFile.fileName}：{version}");
                     assetsFile.SetVersion(version);
                     return;
                 }
                 else if (!string.IsNullOrEmpty(DefaultVersion))
                 {
-                    Logger.Info($"Using default Unity version for {assetsFile.fileName}: {DefaultVersion}");
+                    Logger.Info($"{Locale.T("Using default Unity version for ")}{assetsFile.fileName}：{DefaultVersion}");
                     assetsFile.SetVersion(DefaultVersion);
                     return;
                 }
@@ -896,7 +889,7 @@ namespace AssetStudio
                     }
                 }
 
-                throw new Exception("The Unity version has been stripped, please set the version in the options");
+                throw new Exception(Locale.T("The Unity version has been stripped, please set the version in the options"));
             }
             if (!string.IsNullOrEmpty(SpecifyUnityVersion))
             {
@@ -906,7 +899,7 @@ namespace AssetStudio
 
         public void Clear()
         {
-            Logger.Verbose("Cleaning up...");
+            Logger.Verbose("正在清理...");
 
             foreach (var assetsFile in assetsFileList)
             {
@@ -936,7 +929,7 @@ namespace AssetStudio
 
         private void ReadAssets()
         {
-            Logger.Info("Read assets...");
+            Logger.Info(Locale.T("Read assets..."));
 
             var progressCount = assetsFileList.Sum(x => x.m_Objects.Count);
             int i = 0;
@@ -947,7 +940,7 @@ namespace AssetStudio
                 {
                     if (tokenSource.IsCancellationRequested)
                     {
-                        Logger.Info("Reading assets has been cancelled !!");
+                        Logger.Info(Locale.T("Reading assets has been cancelled !!"));
                         return;
                     }
                     var objectReader = new ObjectReader(assetsFile.reader, assetsFile, objectInfo, Game);
@@ -993,7 +986,7 @@ namespace AssetStudio
                     catch (Exception e)
                     {
                         var sb = new StringBuilder();
-                        sb.AppendLine("Unable to load object")
+                        sb.AppendLine(Locale.T("Unable to load object"))
                             .AppendLine($"Assets {assetsFile.fileName}")
                             .AppendLine($"Path {assetsFile.originalPath}")
                             .AppendLine($"Type {objectReader.type}")
@@ -1009,7 +1002,7 @@ namespace AssetStudio
 
         private void ProcessAssets()
         {
-            Logger.Info("Process Assets...");
+            Logger.Info(Locale.T("Process Assets..."));
 
             foreach (var assetsFile in assetsFileList)
             {
@@ -1017,12 +1010,12 @@ namespace AssetStudio
                 {
                     if (tokenSource.IsCancellationRequested)
                     {
-                        Logger.Info("Processing assets has been cancelled !!");
+                        Logger.Info(Locale.T("Processing assets has been cancelled !!"));
                         return;
                     }
                     if (obj is GameObject m_GameObject)
                     {
-                        Logger.Verbose($"GameObject with {m_GameObject.m_PathID} in file {m_GameObject.assetsFile.fileName} has {m_GameObject.m_Components.Count} components, Attempting to fetch them...");
+                        Logger.Verbose($"文件 {m_GameObject.assetsFile.fileName} 中的 GameObject (PathID {m_GameObject.m_PathID}) 有 {m_GameObject.m_Components.Count} 个组件，正在获取...");
                         foreach (var pptr in m_GameObject.m_Components)
                         {
                             if (pptr.TryGet(out var m_Component))
@@ -1030,27 +1023,27 @@ namespace AssetStudio
                                 switch (m_Component)
                                 {
                                     case Transform m_Transform:
-                                        Logger.Verbose($"Fetched Transform component with {m_Transform.m_PathID} in file {m_Transform.assetsFile.fileName}, assigning to GameObject components...");
+                                        Logger.Verbose($"已获取 Transform 组件 (PathID {m_Transform.m_PathID})，文件 {m_Transform.assetsFile.fileName}，分配到 GameObject 组件...");
                                         m_GameObject.m_Transform = m_Transform;
                                         break;
                                     case MeshRenderer m_MeshRenderer:
-                                        Logger.Verbose($"Fetched MeshRenderer component with {m_MeshRenderer.m_PathID} in file {m_MeshRenderer.assetsFile.fileName}, assigning to GameObject components...");
+                                        Logger.Verbose($"已获取 MeshRenderer 组件 (PathID {m_MeshRenderer.m_PathID})，文件 {m_MeshRenderer.assetsFile.fileName}，分配到 GameObject 组件...");
                                         m_GameObject.m_MeshRenderer = m_MeshRenderer;
                                         break;
                                     case MeshFilter m_MeshFilter:
-                                        Logger.Verbose($"Fetched MeshFilter component with {m_MeshFilter.m_PathID} in file {m_MeshFilter.assetsFile.fileName}, assigning to GameObject components...");
+                                        Logger.Verbose($"已获取 MeshFilter 组件 (PathID {m_MeshFilter.m_PathID})，文件 {m_MeshFilter.assetsFile.fileName}，分配到 GameObject 组件...");
                                         m_GameObject.m_MeshFilter = m_MeshFilter;
                                         break;
                                     case SkinnedMeshRenderer m_SkinnedMeshRenderer:
-                                        Logger.Verbose($"Fetched SkinnedMeshRenderer component with {m_SkinnedMeshRenderer.m_PathID} in file {m_SkinnedMeshRenderer.assetsFile.fileName}, assigning to GameObject components...");
+                                        Logger.Verbose($"已获取 SkinnedMeshRenderer 组件 (PathID {m_SkinnedMeshRenderer.m_PathID})，文件 {m_SkinnedMeshRenderer.assetsFile.fileName}，分配到 GameObject 组件...");
                                         m_GameObject.m_SkinnedMeshRenderer = m_SkinnedMeshRenderer;
                                         break;
                                     case Animator m_Animator:
-                                        Logger.Verbose($"Fetched Animator component with {m_Animator.m_PathID} in file {m_Animator.assetsFile.fileName}, assigning to GameObject components...");
+                                        Logger.Verbose($"已获取 Animator 组件 (PathID {m_Animator.m_PathID})，文件 {m_Animator.assetsFile.fileName}，分配到 GameObject 组件...");
                                         m_GameObject.m_Animator = m_Animator;
                                         break;
                                     case Animation m_Animation:
-                                        Logger.Verbose($"Fetched Animation component with {m_Animation.m_PathID} in file {m_Animation.assetsFile.fileName}, assigning to GameObject components...");
+                                        Logger.Verbose($"已获取 Animation 组件 (PathID {m_Animation.m_PathID})，文件 {m_Animation.assetsFile.fileName}，分配到 GameObject 组件...");
                                         m_GameObject.m_Animation = m_Animation;
                                         break;
                                 }
@@ -1061,14 +1054,14 @@ namespace AssetStudio
                     {
                         if (m_SpriteAtlas.m_RenderDataMap.Count > 0)
                         {
-                            Logger.Verbose($"SpriteAtlas with {m_SpriteAtlas.m_PathID} in file {m_SpriteAtlas.assetsFile.fileName} has {m_SpriteAtlas.m_PackedSprites.Count} packed sprites, Attempting to fetch them...");
+                            Logger.Verbose($"文件 {m_SpriteAtlas.assetsFile.fileName} 中的 SpriteAtlas (PathID {m_SpriteAtlas.m_PathID}) 有 {m_SpriteAtlas.m_PackedSprites.Count} 个打包精灵，正在获取...");
                             foreach (var m_PackedSprite in m_SpriteAtlas.m_PackedSprites)
                             {
                                 if (m_PackedSprite.TryGet(out var m_Sprite))
                                 {
                                     if (m_Sprite.m_SpriteAtlas.IsNull)
                                     {
-                                        Logger.Verbose($"Fetched Sprite with {m_Sprite.m_PathID} in file {m_Sprite.assetsFile.fileName}, assigning to parent SpriteAtlas...");
+                                        Logger.Verbose($"已获取 Sprite (PathID {m_Sprite.m_PathID})，文件 {m_Sprite.assetsFile.fileName}，分配到父 SpriteAtlas...");
                                         m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
                                     }
                                     else
@@ -1076,7 +1069,7 @@ namespace AssetStudio
                                         m_Sprite.m_SpriteAtlas.TryGet(out var m_SpriteAtlaOld);
                                         if (m_SpriteAtlaOld.m_IsVariant)
                                         {
-                                            Logger.Verbose($"Fetched Sprite with {m_Sprite.m_PathID} in file {m_Sprite.assetsFile.fileName} has a variant of the origianl SpriteAtlas, disposing of the variant and assinging to the parent SpriteAtlas...");
+                                            Logger.Verbose($"已获取 Sprite (PathID {m_Sprite.m_PathID})，文件 {m_Sprite.assetsFile.fileName}，为原始 SpriteAtlas 的变体，释放变体并分配到父 SpriteAtlas...");
                                             m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
                                         }
                                     }

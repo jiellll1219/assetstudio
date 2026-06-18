@@ -85,6 +85,7 @@ namespace AssetStudio.GUI
         {
             Thread.CurrentThread.CurrentCulture = new CultureInfo("en-US");
             InitializeComponent();
+            LocaleCN.LocalizeForm(this);
             Text = $"Studio v{Application.ProductVersion}";
             InitializeExportOptions();
             InitializeProgressBar();
@@ -163,7 +164,8 @@ namespace AssetStudio.GUI
             specifyGame.SelectedIndexChanged += new EventHandler(specifyGame_SelectedIndexChanged);
             Studio.Game = GameManager.GetGame(Properties.Settings.Default.selectedGame);
             TypeFlags.SetTypes(JsonConvert.DeserializeObject<Dictionary<ClassIDType, (bool, bool)>>(Properties.Settings.Default.types));
-            Logger.Info($"Target Game type is {Studio.Game.Type}");
+            Logger.Info("Modified by jiellll1219");
+            Logger.Info($"{LocaleCN.T("Target Game type is ")}{Studio.Game.Type}");
 
             if (Studio.Game.Type.IsUnityCN())
             {
@@ -196,7 +198,7 @@ namespace AssetStudio.GUI
 
             using (var inputDialog = new Form())
             {
-                inputDialog.Text = "Unity Version Required";
+                inputDialog.Text = LocaleCN.T("Unity Version Required");
                 inputDialog.ClientSize = new Size(500, 280);
                 inputDialog.StartPosition = FormStartPosition.CenterParent;
                 inputDialog.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -205,7 +207,7 @@ namespace AssetStudio.GUI
 
                 var label = new Label
                 {
-                    Text = $"Unable to detect Unity version for:\n{e.FileName}\n\nPlease enter the Unity version:",
+                    Text = $"{LocaleCN.T("Unable to detect Unity version for:\n")}{e.FileName}{LocaleCN.T("\n\nPlease enter the Unity version:")}",
                     Location = new Point(25, 20),
                     Width = 450,
                     Height = 80,
@@ -221,7 +223,7 @@ namespace AssetStudio.GUI
 
                 var exampleLabel = new Label
                 {
-                    Text = "Example: 2020.3.48f1 or 6000.0.58f2",
+                    Text = LocaleCN.T("Example: 2020.3.48f1 or 6000.0.58f2"),
                     Location = new Point(25, 145),
                     Width = 450,
                     Height = 30,
@@ -231,7 +233,7 @@ namespace AssetStudio.GUI
 
                 var okButton = new Button
                 {
-                    Text = "OK",
+                    Text = LocaleCN.T("OK"),
                     Location = new Point(280, 210),
                     Width = 90,
                     Height = 35,
@@ -240,7 +242,7 @@ namespace AssetStudio.GUI
 
                 var cancelButton = new Button
                 {
-                    Text = "Cancel",
+                    Text = LocaleCN.T("Cancel"),
                     Location = new Point(385, 210),
                     Width = 90,
                     Height = 35,
@@ -346,13 +348,13 @@ namespace AssetStudio.GUI
             if (openFileDialog1.ShowDialog(this) == DialogResult.OK)
             {
                 var saveFolderDialog = new OpenFolderDialog();
-                saveFolderDialog.Title = "Select the save folder";
+                saveFolderDialog.Title = LocaleCN.T("Select the save folder");
                 if (saveFolderDialog.ShowDialog(this) == DialogResult.OK)
                 {
                     var fileNames = openFileDialog1.FileNames;
                     var savePath = saveFolderDialog.Folder;
                     var extractedCount = await Task.Run(() => ExtractFile(fileNames, savePath));
-                    StatusStripUpdate($"Finished extracting {extractedCount} files.");
+                    StatusStripUpdate($"{LocaleCN.T("Finished extracting ")}{extractedCount}{LocaleCN.T(" files.")}");
                 }
             }
         }
@@ -363,13 +365,13 @@ namespace AssetStudio.GUI
             if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
             {
                 var saveFolderDialog = new OpenFolderDialog();
-                saveFolderDialog.Title = "Select the save folder";
+                saveFolderDialog.Title = LocaleCN.T("Select the save folder");
                 if (saveFolderDialog.ShowDialog(this) == DialogResult.OK)
                 {
                     var path = openFolderDialog.Folder;
                     var savePath = saveFolderDialog.Folder;
                     var extractedCount = await Task.Run(() => ExtractFolder(path, savePath));
-                    StatusStripUpdate($"Finished extracting {extractedCount} files.");
+                    StatusStripUpdate($"{LocaleCN.T("Finished extracting ")}{extractedCount}{LocaleCN.T(" files.")}");
                 }
             }
         }
@@ -378,7 +380,7 @@ namespace AssetStudio.GUI
         {
             if (assetsManager.assetsFileList.Count == 0)
             {
-                StatusStripUpdate("No Unity file can be loaded.");
+                StatusStripUpdate(LocaleCN.T("No Unity file can be loaded."));
                 return;
             }
 
@@ -397,7 +399,7 @@ namespace AssetStudio.GUI
                 }
                 else
                 {
-                    productName = "no productName";
+                    productName = LocaleCN.T("no productName");
                 }
             }
 
@@ -439,12 +441,12 @@ namespace AssetStudio.GUI
                 filterTypeToolStripMenuItem.DropDownItems.Add(typeItem);
             }
             allToolStripMenuItem.Checked = true;
-            var log = $"Finished loading {assetsManager.assetsFileList.Count} files with {assetListView.Items.Count} exportable assets";
+            var log = $"{LocaleCN.T("Finished loading ")}{assetsManager.assetsFileList.Count}{LocaleCN.T(" files with ")}{assetListView.Items.Count}{LocaleCN.T(" exportable assets")}";
             var m_ObjectsCount = assetsManager.assetsFileList.Sum(x => x.m_Objects.Count);
             var objectsCount = assetsManager.assetsFileList.Sum(x => x.Objects.Count);
             if (m_ObjectsCount != objectsCount)
             {
-                log += $" and {m_ObjectsCount - objectsCount} assets failed to read";
+                log += $"{LocaleCN.T(" and ")}{m_ObjectsCount - objectsCount}{LocaleCN.T(" assets failed to read")}";
             }
             StatusStripUpdate(log);
             UpdateAssetCountStatus();
@@ -553,7 +555,7 @@ namespace AssetStudio.GUI
                         Progress.Report(++i, count);
                     }
 
-                    StatusStripUpdate("Finished exporting class structures");
+                    StatusStripUpdate(LocaleCN.T("Finished exporting class structures"));
                 }
             }
         }
@@ -688,7 +690,7 @@ namespace AssetStudio.GUI
                     }
                     catch (Exception ex)
                     {
-                        Logger.Error("Invalid Regex.\n" + ex.Message);
+                        Logger.Error(LocaleCN.T("Invalid Regex.\n") + ex.Message);
                         return;
                     }
                     var regex = new Regex(treeSearch.Text, RegexOptions.IgnoreCase);
@@ -763,7 +765,7 @@ namespace AssetStudio.GUI
 
         private void sceneHierarchy_Click(object sender, EventArgs e)
         {
-            var saveFileDialog = new SaveFileDialog() { FileName = "scene.json", Filter = "Scene Hierarchy dump | *.json" };
+            var saveFileDialog = new SaveFileDialog() { FileName = "scene.json", Filter = LocaleCN.T("Scene Hierarchy dump | *.json") };
             if (saveFileDialog.ShowDialog(this) == DialogResult.OK)
             {
                 var path = saveFileDialog.FileName;
@@ -775,7 +777,7 @@ namespace AssetStudio.GUI
                 }
                 var json = JsonConvert.SerializeObject(nodes, Formatting.Indented);
                 File.WriteAllText(path, json);
-                Logger.Info("Scene Hierarchy dumped sucessfully !!");
+                Logger.Info(LocaleCN.T("Scene Hierarchy dumped sucessfully !!"));
             }
         }
 
@@ -954,7 +956,7 @@ namespace AssetStudio.GUI
                         break;
                     case VideoClip _:
                     case MovieTexture _:
-                        StatusStripUpdate("Only supported export.");
+                        StatusStripUpdate(LocaleCN.T("Only supported export."));
                         break;
                     case Sprite m_Sprite:
                         PreviewSprite(assetItem, m_Sprite);
@@ -968,7 +970,7 @@ namespace AssetStudio.GUI
                         break;
                     case MiHoYoBinData m_MiHoYoBinData:
                         PreviewText(m_MiHoYoBinData.AsString);
-                        StatusStripUpdate("Can be exported/previewed as JSON if data is a valid JSON (check XOR).");
+                        StatusStripUpdate(LocaleCN.T("Can be exported/previewed as JSON if data is a valid JSON (check XOR)."));
                         break;
                     default:
                         var str = assetItem.Asset.Dump();
@@ -982,7 +984,7 @@ namespace AssetStudio.GUI
             }
             catch (Exception e)
             {
-                Logger.Error($"Preview {assetItem.Type}:{assetItem.Text} error\r\n{e.Message}\r\n{e.StackTrace}");
+                Logger.Error($"{LocaleCN.T("Preview ")}{assetItem.Type}:{assetItem.Text} {LocaleCN.T("error\r\n")}{e.Message}\r\n{e.StackTrace}");
             }
         }
 
@@ -993,20 +995,20 @@ namespace AssetStudio.GUI
             {
                 var bitmap = new DirectBitmap(image.ConvertToBytes(), m_Texture2D.m_Width, m_Texture2D.m_Height);
                 image.Dispose();
-                assetItem.InfoText = $"Width: {m_Texture2D.m_Width}\nHeight: {m_Texture2D.m_Height}\nFormat: {m_Texture2D.m_TextureFormat}";
+                assetItem.InfoText = LocaleCN.T("Width: ") + m_Texture2D.m_Width + LocaleCN.T("\nHeight: ") + m_Texture2D.m_Height + LocaleCN.T("\nFormat: ") + m_Texture2D.m_TextureFormat;
                 switch (m_Texture2D.m_TextureSettings.m_FilterMode)
                 {
-                    case 0: assetItem.InfoText += "\nFilter Mode: Point "; break;
-                    case 1: assetItem.InfoText += "\nFilter Mode: Bilinear "; break;
-                    case 2: assetItem.InfoText += "\nFilter Mode: Trilinear "; break;
+                    case 0: assetItem.InfoText += LocaleCN.T("\nFilter Mode: Point "); break;
+                    case 1: assetItem.InfoText += LocaleCN.T("\nFilter Mode: Bilinear "); break;
+                    case 2: assetItem.InfoText += LocaleCN.T("\nFilter Mode: Trilinear "); break;
                 }
-                assetItem.InfoText += $"\nAnisotropic level: {m_Texture2D.m_TextureSettings.m_Aniso}\nMip map bias: {m_Texture2D.m_TextureSettings.m_MipBias}";
+                assetItem.InfoText += LocaleCN.T("\nAnisotropic level: ") + m_Texture2D.m_TextureSettings.m_Aniso + LocaleCN.T("\nMip map bias: ") + m_Texture2D.m_TextureSettings.m_MipBias;
                 switch (m_Texture2D.m_TextureSettings.m_WrapMode)
                 {
-                    case 0: assetItem.InfoText += "\nWrap mode: Repeat"; break;
-                    case 1: assetItem.InfoText += "\nWrap mode: Clamp"; break;
+                    case 0: assetItem.InfoText += LocaleCN.T("\nWrap mode: Repeat"); break;
+                    case 1: assetItem.InfoText += LocaleCN.T("\nWrap mode: Clamp"); break;
                 }
-                assetItem.InfoText += "\nChannels: ";
+                assetItem.InfoText += LocaleCN.T("\nChannels: ");
                 int validChannel = 0;
                 for (int i = 0; i < 4; i++)
                 {
@@ -1017,7 +1019,7 @@ namespace AssetStudio.GUI
                     }
                 }
                 if (validChannel == 0)
-                    assetItem.InfoText += "None";
+                    assetItem.InfoText += LocaleCN.T("None");
                 if (validChannel != 4)
                 {
                     var bytes = bitmap.Bits;
@@ -1036,60 +1038,60 @@ namespace AssetStudio.GUI
                 }
                 PreviewTexture(bitmap);
 
-                StatusStripUpdate("'Ctrl'+'R'/'G'/'B'/'A' for Channel Toggle");
+                StatusStripUpdate(LocaleCN.T("'Ctrl'+'R'/'G'/'B'/'A' for Channel Toggle"));
             }
             else
             {
-                StatusStripUpdate("Unsupported image for preview");
+                StatusStripUpdate(LocaleCN.T("Unsupported image for preview"));
             }
         }
 
         private void PreviewAudioClip(AssetItem assetItem, AudioClip m_AudioClip)
         {
             //Info
-            assetItem.InfoText = "Compression format: ";
+            assetItem.InfoText = LocaleCN.T("Compression format: ");
             if (m_AudioClip.version[0] < 5)
             {
                 switch (m_AudioClip.m_Type)
                 {
                     case FMODSoundType.ACC:
-                        assetItem.InfoText += "Acc";
+                        assetItem.InfoText += LocaleCN.T("Acc");
                         break;
                     case FMODSoundType.AIFF:
-                        assetItem.InfoText += "AIFF";
+                        assetItem.InfoText += LocaleCN.T("AIFF");
                         break;
                     case FMODSoundType.IT:
-                        assetItem.InfoText += "Impulse tracker";
+                        assetItem.InfoText += LocaleCN.T("Impulse tracker");
                         break;
                     case FMODSoundType.MOD:
-                        assetItem.InfoText += "Protracker / Fasttracker MOD";
+                        assetItem.InfoText += LocaleCN.T("Protracker / Fasttracker MOD");
                         break;
                     case FMODSoundType.MPEG:
-                        assetItem.InfoText += "MP2/MP3 MPEG";
+                        assetItem.InfoText += LocaleCN.T("MP2/MP3 MPEG");
                         break;
                     case FMODSoundType.OGGVORBIS:
-                        assetItem.InfoText += "Ogg vorbis";
+                        assetItem.InfoText += LocaleCN.T("Ogg vorbis");
                         break;
                     case FMODSoundType.S3M:
-                        assetItem.InfoText += "ScreamTracker 3";
+                        assetItem.InfoText += LocaleCN.T("ScreamTracker 3");
                         break;
                     case FMODSoundType.WAV:
-                        assetItem.InfoText += "Microsoft WAV";
+                        assetItem.InfoText += LocaleCN.T("Microsoft WAV");
                         break;
                     case FMODSoundType.XM:
-                        assetItem.InfoText += "FastTracker 2 XM";
+                        assetItem.InfoText += LocaleCN.T("FastTracker 2 XM");
                         break;
                     case FMODSoundType.XMA:
-                        assetItem.InfoText += "Xbox360 XMA";
+                        assetItem.InfoText += LocaleCN.T("Xbox360 XMA");
                         break;
                     case FMODSoundType.VAG:
-                        assetItem.InfoText += "PlayStation Portable ADPCM";
+                        assetItem.InfoText += LocaleCN.T("PlayStation Portable ADPCM");
                         break;
                     case FMODSoundType.AUDIOQUEUE:
-                        assetItem.InfoText += "iPhone";
+                        assetItem.InfoText += LocaleCN.T("iPhone");
                         break;
                     default:
-                        assetItem.InfoText += "Unknown";
+                        assetItem.InfoText += LocaleCN.T("Unknown");
                         break;
                 }
             }
@@ -1098,37 +1100,37 @@ namespace AssetStudio.GUI
                 switch (m_AudioClip.m_CompressionFormat)
                 {
                     case AudioCompressionFormat.PCM:
-                        assetItem.InfoText += "PCM";
+                        assetItem.InfoText += LocaleCN.T("PCM");
                         break;
                     case AudioCompressionFormat.Vorbis:
-                        assetItem.InfoText += "Vorbis";
+                        assetItem.InfoText += LocaleCN.T("Vorbis");
                         break;
                     case AudioCompressionFormat.ADPCM:
-                        assetItem.InfoText += "ADPCM";
+                        assetItem.InfoText += LocaleCN.T("ADPCM");
                         break;
                     case AudioCompressionFormat.MP3:
-                        assetItem.InfoText += "MP3";
+                        assetItem.InfoText += LocaleCN.T("MP3");
                         break;
                     case AudioCompressionFormat.PSMVAG:
-                        assetItem.InfoText += "PlayStation Portable ADPCM";
+                        assetItem.InfoText += LocaleCN.T("PlayStation Portable ADPCM");
                         break;
                     case AudioCompressionFormat.HEVAG:
-                        assetItem.InfoText += "PSVita ADPCM";
+                        assetItem.InfoText += LocaleCN.T("PSVita ADPCM");
                         break;
                     case AudioCompressionFormat.XMA:
-                        assetItem.InfoText += "Xbox360 XMA";
+                        assetItem.InfoText += LocaleCN.T("Xbox360 XMA");
                         break;
                     case AudioCompressionFormat.AAC:
-                        assetItem.InfoText += "AAC";
+                        assetItem.InfoText += LocaleCN.T("AAC");
                         break;
                     case AudioCompressionFormat.GCADPCM:
-                        assetItem.InfoText += "Nintendo 3DS/Wii DSP";
+                        assetItem.InfoText += LocaleCN.T("Nintendo 3DS/Wii DSP");
                         break;
                     case AudioCompressionFormat.ATRAC9:
-                        assetItem.InfoText += "PSVita ATRAC9";
+                        assetItem.InfoText += LocaleCN.T("PSVita ATRAC9");
                         break;
                     default:
-                        assetItem.InfoText += "Unknown";
+                        assetItem.InfoText += LocaleCN.T("Unknown");
                         break;
                 }
             }
@@ -1166,7 +1168,7 @@ namespace AssetStudio.GUI
             result = channel.getFrequency(out var frequency);
             if (ERRCHECK(result)) return;
 
-            FMODinfoLabel.Text = frequency + " Hz";
+            FMODinfoLabel.Text = frequency + LocaleCN.T(" Hz");
             FMODtimerLabel.Text = $"0:0.0 / {FMODlenms / 1000 / 60}:{FMODlenms / 1000 % 60}.{FMODlenms / 10 % 100}";
         }
 
@@ -1174,12 +1176,12 @@ namespace AssetStudio.GUI
         {
             if (m_Shader.byteSize > 0xFFFFFFF)
             {
-                PreviewText("Shader is too large to parse");
+                PreviewText(LocaleCN.T("Shader is too large to parse"));
                 return;
             }
 
             var str = m_Shader.Convert();
-            PreviewText(str == null ? "Serialized Shader can't be read" : str.Replace("\n", "\r\n"));
+            PreviewText(str == null ? LocaleCN.T("Serialized Shader can't be read") : str.Replace("\n", "\r\n"));
         }
 
         private void PreviewTextAsset(TextAsset m_TextAsset)
@@ -1248,7 +1250,7 @@ namespace AssetStudio.GUI
                     return;
                 }
             }
-            StatusStripUpdate("Unsupported font for preview. Try to export.");
+            StatusStripUpdate(LocaleCN.T("Unsupported font for preview. Try to export."));
         }
 
         private void PreviewMesh(Mesh m_Mesh)
@@ -1259,7 +1261,7 @@ namespace AssetStudio.GUI
                 #region Vertices
                 if (m_Mesh.m_Vertices == null || m_Mesh.m_Vertices.Length == 0)
                 {
-                    StatusStripUpdate("Mesh can't be previewed.");
+                    StatusStripUpdate(LocaleCN.T("Mesh can't be previewed."));
                     return;
                 }
                 int count = 3;
@@ -1391,13 +1393,13 @@ namespace AssetStudio.GUI
                 #endregion
                 glControl.Visible = true;
                 CreateVAO();
-                StatusStripUpdate("Using OpenGL Version: " + GL.GetString(StringName.Version) + "\n"
-                                  + "'Mouse Left'=Rotate | 'Mouse Right'=Move | 'Mouse Wheel'=Zoom \n"
-                                  + "'Ctrl W'=Wireframe | 'Ctrl S'=Shade | 'Ctrl N'=ReNormal ");
+                StatusStripUpdate(LocaleCN.T("Using OpenGL Version: ") + GL.GetString(StringName.Version) + "\n"
+                                  + LocaleCN.T("'Mouse Left'=Rotate | 'Mouse Right'=Move | 'Mouse Wheel'=Zoom \n")
+                                  + LocaleCN.T("'Ctrl W'=Wireframe | 'Ctrl S'=Shade | 'Ctrl N'=ReNormal "));
             }
             else
             {
-                StatusStripUpdate("Unable to preview this mesh");
+                StatusStripUpdate(LocaleCN.T("Unable to preview this mesh"));
             }
         }
 
@@ -1436,7 +1438,7 @@ namespace AssetStudio.GUI
         {
             var str = clip.Convert();
             if (string.IsNullOrEmpty(str))
-                str = "Legacy animation is not supported";
+                str = LocaleCN.T("Legacy animation is not supported");
             PreviewText(str.Replace("\n", "\r\n"));
         }
 
@@ -1508,13 +1510,13 @@ namespace AssetStudio.GUI
                 #endregion
                 glControl.Visible = true;
                 CreateVAO();
-                StatusStripUpdate("Using OpenGL Version: " + GL.GetString(StringName.Version) + "\n"
-                                  + "'Mouse Left'=Rotate | 'Mouse Right'=Move | 'Mouse Wheel'=Zoom \n"
-                                  + "'Ctrl W'=Wireframe | 'Ctrl S'=Shade | 'Ctrl N'=ReNormal ");
+                StatusStripUpdate(LocaleCN.T("Using OpenGL Version: ") + GL.GetString(StringName.Version) + "\n"
+                                  + LocaleCN.T("'Mouse Left'=Rotate | 'Mouse Right'=Move | 'Mouse Wheel'=Zoom \n")
+                                  + LocaleCN.T("'Ctrl W'=Wireframe | 'Ctrl S'=Shade | 'Ctrl N'=ReNormal "));
             }
             else
             {
-                StatusStripUpdate("Unable to preview this model");
+                StatusStripUpdate(LocaleCN.T("Unable to preview this model"));
             }
         }
 
@@ -1525,12 +1527,12 @@ namespace AssetStudio.GUI
             {
                 var bitmap = new DirectBitmap(image.ConvertToBytes(), image.Width, image.Height);
                 image.Dispose();
-                assetItem.InfoText = $"Width: {bitmap.Width}\nHeight: {bitmap.Height}\n";
+                assetItem.InfoText = LocaleCN.T("Width: ") + bitmap.Width + LocaleCN.T("\nHeight: ") + bitmap.Height + "\n";
                 PreviewTexture(bitmap);
             }
             else
             {
-                StatusStripUpdate("Unsupported sprite for preview.");
+                StatusStripUpdate(LocaleCN.T("Unsupported sprite for preview."));
             }
         }
 
@@ -1612,7 +1614,7 @@ namespace AssetStudio.GUI
             }
 
             FMODreset();
-            StatusStripUpdate("Ready");
+            StatusStripUpdate(LocaleCN.T("Ready"));
         }
 
         private void assetListView_MouseClick(object sender, MouseEventArgs e)
@@ -1724,7 +1726,7 @@ namespace AssetStudio.GUI
             }
             else
             {
-                StatusStripUpdate("No Objects available for export");
+                StatusStripUpdate(LocaleCN.T("No Objects available for export"));
             }
         }
 
@@ -1749,7 +1751,7 @@ namespace AssetStudio.GUI
                     var saveFileDialog = new SaveFileDialog();
                     saveFileDialog.FileName = gameObjects[0].m_Name + " (merge).fbx";
                     saveFileDialog.AddExtension = false;
-                    saveFileDialog.Filter = "Fbx file (*.fbx)|*.fbx";
+                    saveFileDialog.Filter = LocaleCN.T("Fbx file (*.fbx)|*.fbx");
                     saveFileDialog.InitialDirectory = saveDirectoryBackup;
                     if (saveFileDialog.ShowDialog(this) == DialogResult.OK)
                     {
@@ -1769,7 +1771,7 @@ namespace AssetStudio.GUI
                 }
                 else
                 {
-                    StatusStripUpdate("No Object selected for export.");
+                    StatusStripUpdate(LocaleCN.T("No Object selected for export."));
                 }
             }
         }
@@ -1797,7 +1799,7 @@ namespace AssetStudio.GUI
                     var roots = sceneTreeView.Nodes.Cast<TreeNode>().Where(x => x.Level == 0 && x.Checked).ToList();
                     if (roots.Count == 0)
                     {
-                        Logger.Info("No root nodes found selected.");
+                        Logger.Info(LocaleCN.T("No root nodes found selected."));
                         return;
                     }
                     List<AssetItem> animationList = null;
@@ -1913,7 +1915,7 @@ namespace AssetStudio.GUI
             }
             else
             {
-                StatusStripUpdate("No Objects available for export");
+                StatusStripUpdate(LocaleCN.T("No Objects available for export"));
             }
         }
 
@@ -1974,7 +1976,7 @@ namespace AssetStudio.GUI
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error("Invalid Regex.\n" + ex.Message);
+                    Logger.Error(LocaleCN.T("Invalid Regex.\n") + ex.Message);
                     listSearch.Text = "";
                 }
                 var regex = new Regex(listSearch.Text, RegexOptions.IgnoreCase);
@@ -1997,20 +1999,20 @@ namespace AssetStudio.GUI
             string statusText;
             if (selectedCount > 0)
             {
-                statusText = $"Selected: {selectedCount}";
+                statusText = $"{LocaleCN.T("Selected: ")}{selectedCount}";
                 if (filteredCount != totalCount)
                 {
-                    statusText += $" | Filtered: {filteredCount}";
+                    statusText += $" | {LocaleCN.T("Filtered: ")}{filteredCount}";
                 }
-                statusText += $" | Total: {totalCount}";
+                statusText += $" | {LocaleCN.T("Total: ")}{totalCount}";
             }
             else if (filteredCount != totalCount)
             {
-                statusText = $"Filtered: {filteredCount} | Total: {totalCount}";
+                statusText = $"{LocaleCN.T("Filtered: ")}{filteredCount} | {LocaleCN.T("Total: ")}{totalCount}";
             }
             else
             {
-                statusText = $"Total: {totalCount}";
+                statusText = $"{LocaleCN.T("Total: ")}{totalCount}";
             }
 
             if (InvokeRequired)
@@ -2077,7 +2079,7 @@ namespace AssetStudio.GUI
             }
             else
             {
-                StatusStripUpdate("No exportable assets loaded");
+                StatusStripUpdate(LocaleCN.T("No exportable assets loaded"));
             }
         }
 
@@ -2111,7 +2113,7 @@ namespace AssetStudio.GUI
             }
             else
             {
-                StatusStripUpdate("No exportable assets loaded");
+                StatusStripUpdate(LocaleCN.T("No exportable assets loaded"));
             }
         }
 
@@ -2144,7 +2146,7 @@ namespace AssetStudio.GUI
             }
             if (skipContainer.Checked)
             {
-                Logger.Info("Skip container is enabled, aborting...");
+                Logger.Info(LocaleCN.T("Skip container is enabled, aborting..."));
                 return;
             }
             optionsToolStripMenuItem.DropDown.Visible = false;
@@ -2155,7 +2157,7 @@ namespace AssetStudio.GUI
                 version = version.Split(' ')[0];
             }
 
-            Logger.Info($"Loading AI v{version}");
+            Logger.Info($"{LocaleCN.T("Loading AI v")}{version}");
             InvokeUpdate(specifyAIVersion, false);
             var path = await AIVersionManager.FetchAI(version);
             await Task.Run(() => ResourceIndex.FromFile(path));
@@ -2168,12 +2170,12 @@ namespace AssetStudio.GUI
         {
             var selectedIndex = specifyAIVersion.SelectedIndex;
             specifyAIVersion.Items.Clear();
-            specifyAIVersion.Items.Add("None");
+            specifyAIVersion.Items.Add(LocaleCN.T("None"));
 
             var versions = AIVersionManager.GetVersions();
             foreach (var version in versions)
             {
-                specifyAIVersion.Items.Add(version.Item1 + (version.Item2 ? " (cached)" : ""));
+                specifyAIVersion.Items.Add(version.Item1 + (version.Item2 ? LocaleCN.T(" (cached)") : ""));
             }
 
             specifyAIVersion.SelectedIndexChanged -= new EventHandler(toolStripComboBox1_SelectedIndexChanged);
@@ -2185,7 +2187,7 @@ namespace AssetStudio.GUI
         {
             if (exportableAssets.Count > 0)
             {
-                Logger.Info("Updating Containers...");
+                Logger.Info(LocaleCN.T("Updating Containers..."));
                 assetListView.BeginUpdate();
                 foreach (var asset in exportableAssets)
                 {
@@ -2209,7 +2211,7 @@ namespace AssetStudio.GUI
                     }
                 }
                 assetListView.EndUpdate();
-                Logger.Info("Updated !!");
+                Logger.Info(LocaleCN.T("Updated !!"));
             }
         }
 
@@ -2295,7 +2297,7 @@ namespace AssetStudio.GUI
             ResetForm();
 
             Studio.Game = GameManager.GetGame(Properties.Settings.Default.selectedGame);
-            Logger.Info($"Target Game is {Studio.Game.Name}");
+            Logger.Info($"{LocaleCN.T("Target Game is ")}{Studio.Game.Name}");
 
             if (Studio.Game.Type.IsUnityCN())
             {
@@ -2346,7 +2348,7 @@ namespace AssetStudio.GUI
             {
                 if (input.IndexOfAny(Path.GetInvalidFileNameChars()) != -1)
                 {
-                    Logger.Warning("Name has invalid characters !!");
+                    Logger.Warning(LocaleCN.T("Name has invalid characters !!"));
                     InvokeUpdate(miscToolStripMenuItem, true);
                     return;
                 }
@@ -2355,14 +2357,14 @@ namespace AssetStudio.GUI
             }
             else
             {
-                Logger.Error("Map name is empty, please enter any name in ComboBox above");
+                Logger.Error(LocaleCN.T("Map name is empty, please enter any name in ComboBox above"));
                 InvokeUpdate(miscToolStripMenuItem, true);
                 return;
             }
 
             if (File.Exists(Path.Combine(AssetsHelper.MapName, $"{name}.bin")))
             {
-                var acceptOverride = MessageBox.Show("Map already exist, Do you want to override it ?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                var acceptOverride = MessageBox.Show(LocaleCN.T("Map already exist, Do you want to override it ?"), LocaleCN.T("Warning"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (acceptOverride != DialogResult.Yes)
                 {
                     InvokeUpdate(miscToolStripMenuItem, true);
@@ -2372,12 +2374,12 @@ namespace AssetStudio.GUI
 
             var version = specifyUnityVersion.Text;
             var openFolderDialog = new OpenFolderDialog();
-            openFolderDialog.Title = "Select Game Folder";
+            openFolderDialog.Title = LocaleCN.T("Select Game Folder");
             if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
             {
-                Logger.Info("Scanning for files...");
+                Logger.Info(LocaleCN.T("Scanning for files..."));
                 var files = Directory.GetFiles(openFolderDialog.Folder, "*.*", SearchOption.AllDirectories).ToArray();
-                Logger.Info($"Found {files.Length} files");
+                Logger.Info($"{LocaleCN.T("Found ")}{files.Length}{LocaleCN.T(" files")}");
                 AssetsHelper.SetUnityVersion(version);
                 await Task.Run(() => AssetsHelper.BuildCABMap(files, name, openFolderDialog.Folder, Studio.Game));
             }
@@ -2402,7 +2404,7 @@ namespace AssetStudio.GUI
             {
                 if (input.IndexOfAny(Path.GetInvalidFileNameChars()) != -1)
                 {
-                    Logger.Warning("Name has invalid characters !!");
+                    Logger.Warning(LocaleCN.T("Name has invalid characters !!"));
                     InvokeUpdate(miscToolStripMenuItem, true);
                     return;
                 }
@@ -2411,14 +2413,14 @@ namespace AssetStudio.GUI
             }
             else
             {
-                Logger.Error("Map name is empty, please enter any name in ComboBox above");
+                Logger.Error(LocaleCN.T("Map name is empty, please enter any name in ComboBox above"));
                 InvokeUpdate(miscToolStripMenuItem, true);
                 return;
             }
 
             if (File.Exists(Path.Combine(AssetsHelper.MapName, $"{name}.bin")))
             {
-                var acceptOverride = MessageBox.Show("Map already exist, Do you want to override it ?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                var acceptOverride = MessageBox.Show(LocaleCN.T("Map already exist, Do you want to override it ?"), LocaleCN.T("Warning"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (acceptOverride != DialogResult.Yes)
                 {
                     InvokeUpdate(miscToolStripMenuItem, true);
@@ -2428,16 +2430,16 @@ namespace AssetStudio.GUI
 
             var version = specifyUnityVersion.Text;
             var openFolderDialog = new OpenFolderDialog();
-            openFolderDialog.Title = "Select Game Folder";
+            openFolderDialog.Title = LocaleCN.T("Select Game Folder");
             if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
             {
-                Logger.Info("Scanning for files...");
+                Logger.Info(LocaleCN.T("Scanning for files..."));
                 var files = Directory.GetFiles(openFolderDialog.Folder, "*.*", SearchOption.AllDirectories).ToArray();
-                Logger.Info($"Found {files.Length} files");
+                Logger.Info($"{LocaleCN.T("Found ")}{files.Length}{LocaleCN.T(" files")}");
 
                 var saveFolderDialog = new OpenFolderDialog();
                 saveFolderDialog.InitialFolder = saveDirectoryBackup;
-                saveFolderDialog.Title = "Select Output Folder";
+                saveFolderDialog.Title = LocaleCN.T("Select Output Folder");
                 if (saveFolderDialog.ShowDialog(this) == DialogResult.OK)
                 {
                     saveDirectoryBackup = saveFolderDialog.Folder;
@@ -2453,7 +2455,7 @@ namespace AssetStudio.GUI
             miscToolStripMenuItem.DropDown.Visible = false;
             InvokeUpdate(miscToolStripMenuItem, false);
 
-            var acceptDelete = MessageBox.Show("Map will be deleted, this can't be undone, continue ?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            var acceptDelete = MessageBox.Show(LocaleCN.T("Map will be deleted, this can't be undone, continue ?"), LocaleCN.T("Warning"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (acceptDelete != DialogResult.Yes)
             {
                 InvokeUpdate(miscToolStripMenuItem, true);
@@ -2465,7 +2467,7 @@ namespace AssetStudio.GUI
             if (File.Exists(path))
             {
                 File.Delete(path);
-                Logger.Info($"{name} deleted successfully !!");
+                Logger.Info($"{name}{LocaleCN.T(" deleted successfully !!")}");
                 MapNameComboBox.SelectedIndexChanged -= new EventHandler(specifyNameComboBox_SelectedIndexChanged);
                 MapNameComboBox.SelectedIndex = 0;
                 MapNameComboBox.SelectedIndexChanged += new EventHandler(specifyNameComboBox_SelectedIndexChanged);
@@ -2527,7 +2529,7 @@ namespace AssetStudio.GUI
 
         private void abortStripMenuItem_Click(object sender, EventArgs e)
         {
-            Logger.Info("Aborting....");
+            Logger.Info(LocaleCN.T("Aborting...."));
             assetsManager.tokenSource.Cancel();
             AssetsHelper.tokenSource.Cancel();
         }
@@ -2536,16 +2538,16 @@ namespace AssetStudio.GUI
         {
             if (skipContainer.Checked)
             {
-                Logger.Info("Skip container is enabled, aborting...");
+                Logger.Info(LocaleCN.T("Skip container is enabled, aborting..."));
                 return;
             }
             miscToolStripMenuItem.DropDown.Visible = false;
 
-            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "Asset Index JSON File|*.json" };
+            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = LocaleCN.T("Asset Index JSON File|*.json") };
             if (openFileDialog.ShowDialog(this) == DialogResult.OK)
             {
                 var path = openFileDialog.FileName;
-                Logger.Info($"Loading AI...");
+                Logger.Info($"{LocaleCN.T("Loading AI...")}");
                 InvokeUpdate(loadAIToolStripMenuItem, false);
                 await Task.Run(() => ResourceIndex.FromFile(path));
                 UpdateContainers();
@@ -2557,7 +2559,7 @@ namespace AssetStudio.GUI
         {
             miscToolStripMenuItem.DropDown.Visible = false;
 
-            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "CABMap File|*.bin" };
+            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = LocaleCN.T("CABMap File|*.bin") };
             if (openFileDialog.ShowDialog(this) == DialogResult.OK)
             {
                 var path = openFileDialog.FileName;
@@ -2585,7 +2587,7 @@ namespace AssetStudio.GUI
             {
                 if (input.IndexOfAny(Path.GetInvalidFileNameChars()) != -1)
                 {
-                    Logger.Warning("Name has invalid characters !!");
+                    Logger.Warning(LocaleCN.T("Name has invalid characters !!"));
                     InvokeUpdate(miscToolStripMenuItem, true);
                     return;
                 }
@@ -2595,16 +2597,16 @@ namespace AssetStudio.GUI
 
             var version = specifyUnityVersion.Text;
             var openFolderDialog = new OpenFolderDialog();
-            openFolderDialog.Title = $"Select Game Folder";
+            openFolderDialog.Title = LocaleCN.T("Select Game Folder");
             if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
             {
-                Logger.Info("Scanning for files...");
+                Logger.Info(LocaleCN.T("Scanning for files..."));
                 var files = Directory.GetFiles(openFolderDialog.Folder, "*.*", SearchOption.AllDirectories).ToArray();
-                Logger.Info($"Found {files.Length} files");
+                Logger.Info($"{LocaleCN.T("Found ")}{files.Length}{LocaleCN.T(" files")}");
 
                 var saveFolderDialog = new OpenFolderDialog();
                 saveFolderDialog.InitialFolder = saveDirectoryBackup;
-                saveFolderDialog.Title = "Select Output Folder";
+                saveFolderDialog.Title = LocaleCN.T("Select Output Folder");
                 if (saveFolderDialog.ShowDialog(this) == DialogResult.OK)
                 {
                     AssetsHelper.SetUnityVersion(version);
@@ -2638,7 +2640,7 @@ namespace AssetStudio.GUI
             ERRCHECK(result);
             if (version < FMOD.VERSION.number)
             {
-                Logger.Error($"Error!  You are using an old version of FMOD {version:X}.  This program requires {FMOD.VERSION.number:X}.");
+                Logger.Error($"{LocaleCN.T("You are using an old version of FMOD ")}{version:X}{LocaleCN.T(".  This program requires ")}{FMOD.VERSION.number:X}.");
                 Application.Exit();
             }
 
@@ -2656,8 +2658,8 @@ namespace AssetStudio.GUI
         {
             timer.Stop();
             FMODprogressBar.Value = 0;
-            FMODtimerLabel.Text = "0:00.0 / 0:00.0";
-            FMODstatusLabel.Text = "Stopped";
+            FMODtimerLabel.Text = LocaleCN.T("0:00.0 / 0:00.0");
+            FMODstatusLabel.Text = LocaleCN.T("Stopped");
             FMODinfoLabel.Text = "";
 
             if (sound != null && sound.isValid())
@@ -2687,13 +2689,13 @@ namespace AssetStudio.GUI
                     result = system.playSound(sound, null, false, out channel);
                     if (ERRCHECK(result)) { return; }
 
-                    FMODpauseButton.Text = "Pause";
+                    FMODpauseButton.Text = LocaleCN.T("Pause");
                 }
                 else
                 {
                     result = system.playSound(sound, null, false, out channel);
                     if (ERRCHECK(result)) { return; }
-                    FMODstatusLabel.Text = "Playing";
+                    FMODstatusLabel.Text = LocaleCN.T("Playing");
 
                     if (FMODprogressBar.Value > 0)
                     {
@@ -2729,14 +2731,14 @@ namespace AssetStudio.GUI
 
                     if (paused)
                     {
-                        FMODstatusLabel.Text = "Playing";
-                        FMODpauseButton.Text = "Pause";
+                        FMODstatusLabel.Text = LocaleCN.T("Playing");
+                        FMODpauseButton.Text = LocaleCN.T("Pause");
                         timer.Start();
                     }
                     else
                     {
-                        FMODstatusLabel.Text = "Paused";
-                        FMODpauseButton.Text = "Resume";
+                        FMODstatusLabel.Text = LocaleCN.T("Paused");
+                        FMODpauseButton.Text = LocaleCN.T("Resume");
                         timer.Stop();
                     }
                 }
@@ -2761,9 +2763,9 @@ namespace AssetStudio.GUI
                     //don't FMODreset, it will nullify the sound
                     timer.Stop();
                     FMODprogressBar.Value = 0;
-                    FMODtimerLabel.Text = "0:00.0 / 0:00.0";
-                    FMODstatusLabel.Text = "Stopped";
-                    FMODpauseButton.Text = "Pause";
+                    FMODtimerLabel.Text = LocaleCN.T("0:00.0 / 0:00.0");
+                    FMODstatusLabel.Text = LocaleCN.T("Stopped");
+                    FMODpauseButton.Text = LocaleCN.T("Pause");
                 }
             }
         }
@@ -2876,7 +2878,7 @@ namespace AssetStudio.GUI
 
             FMODtimerLabel.Text = $"{ms / 1000 / 60}:{ms / 1000 % 60}.{ms / 10 % 100} / {FMODlenms / 1000 / 60}:{FMODlenms / 1000 % 60}.{FMODlenms / 10 % 100}";
             FMODprogressBar.Value = (int)(ms * 1000 / FMODlenms);
-            FMODstatusLabel.Text = paused ? "Paused " : playing ? "Playing" : "Stopped";
+            FMODstatusLabel.Text = paused ? LocaleCN.T("Paused ") : playing ? LocaleCN.T("Playing") : LocaleCN.T("Stopped");
 
             if (system != null && channel != null)
             {
@@ -2889,7 +2891,7 @@ namespace AssetStudio.GUI
             if (result != FMOD.RESULT.OK)
             {
                 FMODreset();
-                StatusStripUpdate($"FMOD error! {result} - {FMOD.Error.String(result)}");
+                StatusStripUpdate($"{LocaleCN.T("FMOD error! ")}{result} - {FMOD.Error.String(result)}");
                 return true;
             }
             return false;

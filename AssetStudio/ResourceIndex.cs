@@ -14,7 +14,7 @@ namespace AssetStudio
         {
             if (!string.IsNullOrEmpty(path))
             {
-                Logger.Info(string.Format("Parsing...."));
+                Logger.Info(Locale.T("Parsing...."));
                 try
                 {
                     Clear();
@@ -25,7 +25,7 @@ namespace AssetStudio
                         var count = stream.Read(bytes, 0, bytes.Length);
 
                         if (count != bytes.Length)
-                            throw new Exception("Error While Reading AssetIndex");
+                            throw new Exception(Locale.T("Error While Reading AssetIndex"));
 
                         var json = Encoding.UTF8.GetString(bytes);
 
@@ -37,11 +37,11 @@ namespace AssetStudio
                 }
                 catch (Exception e)
                 {
-                    Logger.Error("AssetIndex was not loaded");
+                    Logger.Error(Locale.T("AssetIndex was not loaded"));
                     Console.WriteLine(e.ToString());
                     return;
                 }
-                Logger.Info("Loaded !!");
+                Logger.Info(Locale.T("Loaded !!"));
             }
         }
         private static void BuildBundleMap()

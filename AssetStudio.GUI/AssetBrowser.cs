@@ -24,6 +24,7 @@ namespace AssetStudio.GUI
         public AssetBrowser(MainForm form)
         {
             InitializeComponent();
+            LocaleCN.LocalizeForm(this);
             _parent = form;
             _filters = new Dictionary<string, Regex>();
             _assetEntries = new List<AssetEntry>();

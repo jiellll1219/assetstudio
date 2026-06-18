@@ -51,7 +51,7 @@ namespace AssetStudio
                 versions = await DownloadString(url, TimeSpan.FromSeconds(2));
                 if (string.IsNullOrEmpty(versions))
                 {
-                    Logger.Warning("Could not load AI versions !!");
+                    Logger.Warning(Locale.T("Could not load AI versions !!"));
                     return false;
                 }
                 if (!await StoreCommit(VersionIndexKey, VersionIndexName))
@@ -77,11 +77,11 @@ namespace AssetStudio
                 path = GetPath(version);
                 if (await NeedDownload(version, versionIndex.MappedPath))
                 {
-                    Logger.Info("Downloading...");
+                    Logger.Info(Locale.T("Downloading..."));
                     var json = await DownloadString(url, TimeSpan.FromMinutes(2));
                     if (string.IsNullOrEmpty(json))
                     {
-                        Logger.Warning("Could not load AI !!");
+                        Logger.Warning(Locale.T("Could not load AI !!"));
                         return "";
                     }
                     if (!await StoreCommit(version, versionIndex.MappedPath))
@@ -111,11 +111,11 @@ namespace AssetStudio
                 }
                 catch (TaskCanceledException ex)
                 {
-                    Logger.Warning($"Timeout occured while trying to download {Path.GetFileName(url)}, {ex.Message}");
+                    Logger.Warning($"{Locale.T("Timeout occured while trying to download ")}{Path.GetFileName(url)}，{ex.Message}");
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warning($"Failed to download {Path.GetFileName(url)}, {ex.Message}");
+                    Logger.Warning($"{Locale.T("Failed to download ")}{Path.GetFileName(url)}，{ex.Message}");
                 }
             }
             return content;
@@ -215,7 +215,7 @@ namespace AssetStudio
             }
             catch (Exception)
             {
-                Logger.Warning($"Failed to parse latest commit {Path.GetFileName(path)}");
+                Logger.Warning($"{Locale.T("Failed to parse latest commit ")}{Path.GetFileName(path)}");
             }
             return commit;
         }

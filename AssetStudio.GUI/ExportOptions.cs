@@ -18,6 +18,7 @@ namespace AssetStudio.GUI
         public ExportOptions()
         {
             InitializeComponent();
+            LocaleCN.LocalizeForm(this);
             assetGroupOptions.SelectedIndex = Properties.Settings.Default.assetGroupOption;
             restoreExtensionName.Checked = Properties.Settings.Default.restoreExtensionName;
             converttexture.Checked = Properties.Settings.Default.convertTexture;

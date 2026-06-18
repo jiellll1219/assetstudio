@@ -21,7 +21,7 @@ namespace AssetStudio.CLI
 
                 if (game == null)
                 {
-                    Console.WriteLine("Invalid Game !!");
+                    Console.WriteLine("无效的游戏 !!");
                     Console.WriteLine(GameManager.SupportedGames());
                     return;
                 }
@@ -30,13 +30,13 @@ namespace AssetStudio.CLI
                 {
                     if (!UnityCNManager.TryGetEntry(o.KeyIndex, out var unityCN))
                     {
-                        Console.WriteLine("Invalid key index !!");
-                        Console.WriteLine($"Available Options: \n{UnityCNManager.ToString()}");
+                        Console.WriteLine("无效的密钥索引 !!");
+                        Console.WriteLine($"可用选项：\n{UnityCNManager.ToString()}");
                         return;
                     }
 
                     UnityCN.SetKey(unityCN);
-                    Logger.Info($"[UnityCN] Selected Key is {unityCN}");
+                    Logger.Info($"[UnityCN] 已选择密钥：{unityCN}");
                 }
 
                 Studio.Game = game;
@@ -88,7 +88,7 @@ namespace AssetStudio.CLI
                         }
                         catch (Exception e)
                         {
-                            Logger.Error($"{typeStr} has invalid format, skipping...");
+                            Logger.Error($"{typeStr} 格式无效，正在跳过...");
                             continue;
                         }
                     }
@@ -139,9 +139,9 @@ namespace AssetStudio.CLI
                     assemblyLoader.Load(o.DummyDllFolder.FullName);
                 }
 
-                Logger.Info("Scanning for files...");
+                Logger.Info("正在扫描文件...");
                 var files = o.Input.Attributes.HasFlag(FileAttributes.Directory) ? Directory.GetFiles(o.Input.FullName, "*.*", SearchOption.AllDirectories).OrderBy(x => x.Length).ToArray() : new string[] { o.Input.FullName };
-                Logger.Info($"Found {files.Length} files");
+                Logger.Info($"找到 {files.Length} 个文件");
 
                 if (o.MapOp.HasFlag(MapOpType.CABMap))
                 {

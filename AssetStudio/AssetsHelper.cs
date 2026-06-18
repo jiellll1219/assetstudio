@@ -43,7 +43,7 @@ namespace AssetStudio
             Directory.CreateDirectory(MapName);
             var files = Directory.GetFiles(MapName, "*.bin", SearchOption.TopDirectoryOnly);
             var mapNames = files.Select(Path.GetFileNameWithoutExtension).ToArray();
-            Logger.Verbose($"Found {mapNames.Length} CABMaps under Maps folder");
+            Logger.Verbose($"在 Maps 文件夹下找到 {mapNames.Length} 个 CABMap");
             return mapNames;
         }
 
@@ -57,20 +57,20 @@ namespace AssetStudio
             tokenSource.Dispose();
             tokenSource = new CancellationTokenSource();
 
-            Logger.Verbose("Cleared AssetsHelper successfully !!");
+            Logger.Verbose("成功清除 AssetsHelper !!");
         }
 
         public static void ClearOffsets()
         {
             Offsets.Clear();
-            Logger.Verbose("Cleared cached offsets");
+            Logger.Verbose("已清除缓存的偏移");
         }
 
         public static bool TryGet(string path, out long[] offsets)
         {
             if (Offsets.TryGetValue(path, out var list) && list.Count > 0)
             {
-                Logger.Verbose($"Found {list.Count} offsets for path {path}");
+                Logger.Verbose($"为路径 {path} 找到 {list.Count} 个偏移");
                 offsets = list.ToArray();
                 return true;
             }
@@ -86,12 +86,12 @@ namespace AssetStudio
                 if (CABMap.TryGetValue(cab, out var entry))
                 {
                     var fullPath = Path.Combine(BaseFolder, entry.Path);
-                    Logger.Verbose($"Found {cab} in {fullPath}");
+                    Logger.Verbose($"在 {fullPath} 中找到 {cab}");
                     if (!paths.Contains(fullPath))
                     {
                         Offsets.TryAdd(fullPath, new HashSet<long>());
                         Offsets[fullPath].Add(entry.Offset);
-                        Logger.Verbose($"Added {fullPath} to Offsets, at offset {entry.Offset}");
+                        Logger.Verbose($"已添加 {fullPath} 到偏移列表，偏移 {entry.Offset}");
                     }
                     foreach (var dep in entry.Dependencies)
                     {
@@ -106,7 +106,7 @@ namespace AssetStudio
         {
             var relativePath = Path.GetRelativePath(BaseFolder, path);
             cabs = CABMap.AsParallel().Where(x => x.Value.Path.Equals(relativePath, StringComparison.OrdinalIgnoreCase)).Select(x => x.Key).Distinct().ToList();
-            Logger.Verbose($"Found {cabs.Count} that belongs to {relativePath}");
+            Logger.Verbose($"找到 {cabs.Count} 个属于 {relativePath} 的 CAB");
             return cabs.Count != 0;
         }
 
@@ -115,13 +115,13 @@ namespace AssetStudio
             foreach (var file in files)
             {
                 Offsets.TryAdd(file, new HashSet<long>());
-                Logger.Verbose($"Added {file} to Offsets dictionary");
+                Logger.Verbose($"已将 {file} 添加到偏移字典");
                 if (FindCAB(file, out var cabs))
                 {
                     AddCABOffsets(files, cabs);
                 }
             }
-            Logger.Verbose($"Finished resolving dependncies, the original {files.Length} files will be loaded entirely, and the {Offsets.Count - files.Length} dependicnes will be loaded from cached offsets only");
+            Logger.Verbose($"依赖解析完成，原始 {files.Length} 个文件将完全加载，{Offsets.Count - files.Length} 个依赖将从缓存偏移加载");
             return Offsets.Keys.ToArray();
         }
 
@@ -129,11 +129,11 @@ namespace AssetStudio
         {
             if (CABMap.Count == 0)
             {
-                Logger.Warning("CABMap is not build, skip resolving dependencies...");
+                Logger.Warning(Locale.T("CABMap is not build, skip resolving dependencies..."));
             }
             else
             {
-                Logger.Info("Resolving Dependencies...");
+                Logger.Info(Locale.T("Resolving Dependencies..."));
                 files = ProcessFiles(files);
             }
             return files;
@@ -141,7 +141,7 @@ namespace AssetStudio
 
         public static void BuildCABMap(string[] files, string mapName, string baseFolder, Game game)
         {
-            Logger.Info("Building CABMap...");
+            Logger.Info(Locale.T("Building CABMap..."));
             try
             {
                 CABMap.Clear();
@@ -156,11 +156,11 @@ namespace AssetStudio
 
                 DumpCABMap(mapName);
 
-                Logger.Info($"CABMap build successfully !! {collision} collisions found");
+                Logger.Info($"{Locale.T("CABMap build successfully !! ")}{collision}{Locale.T(" collisions found")}");
             }
             catch (Exception e)
             {
-                Logger.Warning($"CABMap was not build, {e}");
+                Logger.Warning($"{Locale.T("CABMap was not build, ")}{e}");
             }
         }
 
@@ -180,12 +180,12 @@ namespace AssetStudio
                 if (assetsManager.assetsFileList.Count > 0)
                 {
                     yield return file;
-                    msg = $"Processed {Path.GetFileName(file)}";
+                    msg = $"{Locale.T("Processed ")}{Path.GetFileName(file)}";
                 }
                 else
                 {
                     filesList.Remove(file);
-                    msg = $"Removed {Path.GetFileName(file)}, no assets found";
+                    msg = $"{Locale.T("Removed ")}{Path.GetFileName(file)}{Locale.T(", no assets found")}";
                 }
                 Logger.Info($"[{i + 1}/{filesList.Count}] {msg}");
                 Progress.Report(i + 1, filesList.Count);
@@ -200,7 +200,7 @@ namespace AssetStudio
             {
                 if (tokenSource.IsCancellationRequested)
                 {
-                    Logger.Info("Building CABMap has been cancelled !!");
+                    Logger.Info(Locale.T("Building CABMap has been cancelled !!"));
                     return;
                 }
                 var entry = new Entry()
@@ -247,19 +247,19 @@ namespace AssetStudio
 
         public static bool LoadCABMapInternal(string mapName)
         {
-            Logger.Info($"Loading {mapName}...");
+            Logger.Info($"{Locale.T("Loading ")}{mapName}...");
             try
             {
                 CABMap.Clear();
                 using var fs = File.OpenRead(Path.Combine(MapName, $"{mapName}.bin"));
                 using var reader = new BinaryReader(fs);
                 ParseCABMap(reader);
-                Logger.Verbose($"Initialized CABMap with {CABMap.Count} entries");
-                Logger.Info($"Loaded {mapName} !!");
+                Logger.Verbose($"已初始化 CABMap，包含 {CABMap.Count} 个条目");
+                Logger.Info($"{Locale.T("Loaded ")}{mapName} !!");
             }
             catch (Exception e)
             {
-                Logger.Warning($"{mapName} was not loaded, {e}");
+                Logger.Warning($"{mapName}{Locale.T(" was not loaded, ")}{e}");
                 return false;
             }
 
@@ -269,19 +269,19 @@ namespace AssetStudio
         public static bool LoadCABMap(string path)
         {
             var mapName = Path.GetFileNameWithoutExtension(path);
-            Logger.Info($"Loading {mapName}...");
+            Logger.Info($"{Locale.T("Loading ")}{mapName}...");
             try
             {
                 CABMap.Clear();
                 using var fs = File.OpenRead(path);
                 using var reader = new BinaryReader(fs);
                 ParseCABMap(reader);
-                Logger.Verbose($"Initialized CABMap with {CABMap.Count} entries");
-                Logger.Info($"Loaded {mapName} !!");
+                Logger.Verbose($"已初始化 CABMap，包含 {CABMap.Count} 个条目");
+                Logger.Info($"{Locale.T("Loaded ")}{mapName} !!");
             }
             catch (Exception e)
             {
-                Logger.Warning($"{mapName} was not loaded, {e}");
+                Logger.Warning($"{mapName}{Locale.T(" was not loaded, ")}{e}");
                 return false;
             }
 
@@ -315,7 +315,7 @@ namespace AssetStudio
 
         public static async Task BuildAssetMap(string[] files, string mapName, Game game, string savePath, ExportListType exportListType, ClassIDType[] typeFilters = null, Regex[] nameFilters = null, Regex[] containerFilters = null)
         {
-            Logger.Info("Building AssetMap...");
+            Logger.Info(Locale.T("Building AssetMap..."));
             try
             {
                 Progress.Reset();
@@ -332,7 +332,7 @@ namespace AssetStudio
             }
             catch(Exception e)
             {
-                Logger.Warning($"AssetMap was not build, {e}");
+                Logger.Warning($"{Locale.T("AssetMap was not build, ")}{e}");
             }
             
         }
@@ -350,7 +350,7 @@ namespace AssetStudio
                 {
                     if (tokenSource.IsCancellationRequested)
                     {
-                        Logger.Info("Building AssetMap has been cancelled !!");
+                        Logger.Info(Locale.T("Building AssetMap has been cancelled !!"));
                         return;
                     }
                     var objectReader = new ObjectReader(assetsFile.reader, assetsFile, objInfo, assetsManager.Game);
@@ -445,7 +445,7 @@ namespace AssetStudio
                     catch (Exception e)
                     {
                         var sb = new StringBuilder();
-                        sb.AppendLine("Unable to load object")
+                        sb.AppendLine(Locale.T("Unable to load object"))
                             .AppendLine($"Assets {assetsFile.fileName}")
                             .AppendLine($"Path {assetsFile.originalPath}")
                             .AppendLine($"Type {objectReader.type}")
@@ -595,7 +595,7 @@ namespace AssetStudio
         {
             if (game.Type.IsGISubGroup() && assets.Count > 0)
             {
-                Logger.Info("Updating Containers...");
+                Logger.Info(Locale.T("Updating Containers..."));
                 foreach (var asset in assets)
                 {
                     if (int.TryParse(asset.Container, out var value))
@@ -616,7 +616,7 @@ namespace AssetStudio
                         }
                     }
                 }
-                Logger.Info("Updated !!");
+                Logger.Info(Locale.T("Updated !!"));
             }
         }
 
@@ -631,7 +631,7 @@ namespace AssetStudio
                 string filename = string.Empty;
                 if (exportListType.Equals(ExportListType.None))
                 {
-                    Logger.Info($"No export list type has been selected, skipping...");
+                    Logger.Info($"未选择导出列表类型，正在跳过...");
                 }
                 else
                 {
@@ -680,13 +680,13 @@ namespace AssetStudio
                         MessagePackSerializer.Serialize(file, assetMap, MessagePackSerializerOptions.Standard.WithCompression(MessagePackCompression.Lz4BlockArray));
                     }
 
-                    Logger.Info($"Finished buidling AssetMap with {toExportAssets.Count} assets.");
+                    Logger.Info($"{Locale.T("Finished buidling AssetMap with ")}{toExportAssets.Count} assets.");
                 }
             });
         }
         public static async Task BuildBoth(string[] files, string mapName, string baseFolder, Game game, string savePath, ExportListType exportListType, ClassIDType[] typeFilters = null, Regex[] nameFilters = null, Regex[] containerFilters = null)
         {
-            Logger.Info($"Building Both...");
+            Logger.Info(Locale.T("Building Both..."));
             CABMap.Clear();
             Progress.Reset();
             var collision = 0;
@@ -702,7 +702,7 @@ namespace AssetStudio
             UpdateContainers(assets, game);
             DumpCABMap(mapName);
 
-            Logger.Info($"Map build successfully !! {collision} collisions found");
+            Logger.Info($"{Locale.T("Map build successfully !! ")}{collision}{Locale.T(" collisions found")}");
             await ExportAssetsMap(assets, game, mapName, savePath, exportListType);
         }
     }

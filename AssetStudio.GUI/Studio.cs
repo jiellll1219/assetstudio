@@ -78,9 +78,9 @@ namespace AssetStudio.GUI
             return extractedCount;
         }
 
-        private static int ExtractBundleFile(FileReader reader, string savePath)
-        {
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+    private static int ExtractBundleFile(FileReader reader, string savePath)
+    {
+        StatusStripUpdate($"{LocaleCN.T("Decompressing ")}{reader.FileName}{LocaleCN.T(" ...")}");
             try
             {
                 var bundleFile = new BundleFile(reader, Game);
@@ -93,14 +93,14 @@ namespace AssetStudio.GUI
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Mr0k)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"{LocaleCN.T("Game type mismatch, Expected ")}{nameof(Mr0k)}{LocaleCN.T(" but got ")}{Game.Name} ({Game.GetType().Name}){LocaleCN.T(" !!")}");
             }
             return 0;
         }
 
-        private static int ExtractWebDataFile(FileReader reader, string savePath)
-        {
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+    private static int ExtractWebDataFile(FileReader reader, string savePath)
+    {
+        StatusStripUpdate($"{LocaleCN.T("Decompressing ")}{reader.FileName}{LocaleCN.T(" ...")}");
             var webFile = new WebFile(reader);
             reader.Dispose();
             if (webFile.fileList.Count > 0)
@@ -111,10 +111,10 @@ namespace AssetStudio.GUI
             return 0;
         }
 
-        private static int ExtractBlkFile(FileReader reader, string savePath)
-        {
-            int total = 0;
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+    private static int ExtractBlkFile(FileReader reader, string savePath)
+    {
+        int total = 0;
+        StatusStripUpdate($"{LocaleCN.T("Decompressing ")}{reader.FileName}{LocaleCN.T(" ...")}");
             try
             {
                 using var stream = BlkUtils.Decrypt(reader, (Blk)Game);
@@ -137,15 +137,15 @@ namespace AssetStudio.GUI
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Blk)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"{LocaleCN.T("Game type mismatch, Expected ")}{nameof(Blk)}{LocaleCN.T(" but got ")}{Game.Name} ({Game.GetType().Name}){LocaleCN.T(" !!")}");
             }
             return total;
         }
 
-        private static int ExtractBlockFile(FileReader reader, string savePath)
-        {
-            int total = 0;
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+    private static int ExtractBlockFile(FileReader reader, string savePath)
+    {
+        int total = 0;
+        StatusStripUpdate($"{LocaleCN.T("Decompressing ")}{reader.FileName}{LocaleCN.T(" ...")}");
             using var stream = new OffsetStream(reader.BaseStream, 0);
             do
             {
@@ -158,9 +158,9 @@ namespace AssetStudio.GUI
             return total;
         }
 
-        private static int ExtractMhyFile(FileReader reader, string savePath)
-        {
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+    private static int ExtractMhyFile(FileReader reader, string savePath)
+    {
+        StatusStripUpdate($"{LocaleCN.T("Decompressing ")}{reader.FileName}{LocaleCN.T(" ...")}");
             try
             {
                 var mhy0File = new MhyFile(reader, (Mhy)Game);
@@ -173,7 +173,7 @@ namespace AssetStudio.GUI
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Mhy)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"{LocaleCN.T("Game type mismatch, Expected ")}{nameof(Mhy)}{LocaleCN.T(" but got ")}{Game.Name} ({Game.GetType().Name}){LocaleCN.T(" !!")}");
             }
             return 0;
         }
@@ -206,7 +206,7 @@ namespace AssetStudio.GUI
         {
             if (exportableAssets.Count > 0)
             {
-                Logger.Info("Updating Containers...");
+                Logger.Info(LocaleCN.T("Updating Containers..."));
                 foreach (var asset in exportableAssets)
                 {
                     if (int.TryParse(asset.Container, out var value))
@@ -227,13 +227,13 @@ namespace AssetStudio.GUI
                         }
                     }
                 }
-                Logger.Info("Updated !!");
+                Logger.Info(LocaleCN.T("Updated !!"));
             }
         }
 
         public static (string, List<TreeNode>) BuildAssetData()
         {
-            StatusStripUpdate("Building asset list...");
+            StatusStripUpdate(LocaleCN.T("Building asset list..."));
 
             int i = 0;
             string productName = null;
@@ -248,7 +248,7 @@ namespace AssetStudio.GUI
                 {
                     if (assetsManager.tokenSource.IsCancellationRequested)
                     {
-                        Logger.Info("Building asset list has been cancelled !!");
+                        Logger.Info(LocaleCN.T("Building asset list has been cancelled !!"));
                         return (string.Empty, Array.Empty<TreeNode>().ToList());
                     }
                     var assetItem = new AssetItem(asset);
@@ -338,7 +338,7 @@ namespace AssetStudio.GUI
             {
                 if (assetsManager.tokenSource.IsCancellationRequested)
                 {
-                    Logger.Info("Processing asset namnes has been cancelled !!");
+                    Logger.Info(LocaleCN.T("Processing asset namnes has been cancelled !!"));
                     return (string.Empty, Array.Empty<TreeNode>().ToList());
                 }
                 if (pptr.TryGet<MiHoYoBinData>(out var obj))
@@ -349,7 +349,7 @@ namespace AssetStudio.GUI
                         assetItem.Text = name;
                         assetItem.Container = hash.ToString();
                     }
-                    else assetItem.Text = $"BinFile #{assetItem.m_PathID}";
+                    else assetItem.Text = $"{LocaleCN.T("BinFile #")}{assetItem.m_PathID}";
                 }
             }
             if (!SkipContainer)
@@ -358,7 +358,7 @@ namespace AssetStudio.GUI
                 {
                     if (assetsManager.tokenSource.IsCancellationRequested)
                     {
-                        Logger.Info("Processing containers been cancelled !!");
+                        Logger.Info(LocaleCN.T("Processing containers been cancelled !!"));
                         return (string.Empty, Array.Empty<TreeNode>().ToList());
                     }
                     if (pptr.TryGet(out var obj))
@@ -376,7 +376,7 @@ namespace AssetStudio.GUI
             {
                 if (assetsManager.tokenSource.IsCancellationRequested)
                 {
-                    Logger.Info("Processing subitems been cancelled !!");
+                    Logger.Info(LocaleCN.T("Processing subitems been cancelled !!"));
                     return (string.Empty, Array.Empty<TreeNode>().ToList());
                 }
                 tmp.SetSubItems();
@@ -384,7 +384,7 @@ namespace AssetStudio.GUI
 
             visibleAssets = exportableAssets;
 
-            StatusStripUpdate("Building tree structure...");
+            StatusStripUpdate(LocaleCN.T("Building tree structure..."));
 
             var treeNodeCollection = new List<TreeNode>();
             var treeNodeDictionary = new Dictionary<GameObject, GameObjectTreeNode>();
@@ -403,7 +403,7 @@ namespace AssetStudio.GUI
                     {
                         if (assetsManager.tokenSource.IsCancellationRequested)
                         {
-                            Logger.Info("Building tree structure been cancelled !!");
+                            Logger.Info(LocaleCN.T("Building tree structure been cancelled !!"));
                             return (string.Empty, Array.Empty<TreeNode>().ToList());
                         }
 
@@ -493,7 +493,7 @@ namespace AssetStudio.GUI
             {
                 if (assetsManager.tokenSource.IsCancellationRequested)
                 {
-                    Logger.Info("Processing class structure been cancelled !!");
+                    Logger.Info(LocaleCN.T("Processing class structure been cancelled !!"));
                     return new Dictionary<string, SortedDictionary<int, TypeTreeItem>>();
                 }
                 if (typeMap.TryGetValue(assetsFile.unityVersion, out var curVer))
@@ -578,7 +578,7 @@ namespace AssetStudio.GUI
                     exportPath += Path.DirectorySeparatorChar;
 
                     var currentCount = Interlocked.Increment(ref i);
-                    StatusStripUpdate($"[{currentCount}/{toExportCount}] Exporting {asset.TypeString}: {asset.Text}");
+                    StatusStripUpdate($"{LocaleCN.T("[")}{currentCount}/{toExportCount}{LocaleCN.T("] Exporting ")}{asset.TypeString}: {asset.Text}");
 
                     try
                     {
@@ -606,18 +606,18 @@ namespace AssetStudio.GUI
                     }
                     catch (Exception ex)
                     {
-                        Logger.Error($"Export {asset.Type}:{asset.Text} error\r\n{ex.Message}\r\n{ex.StackTrace}");
+                        Logger.Error($"{LocaleCN.T("Export ")}{asset.Type}:{asset.Text}{LocaleCN.T(" error\r\n")}{ex.Message}\r\n{ex.StackTrace}");
                     }
 
                     Progress.Report(currentCount, toExportCount);
                 });
 
-                var statusText = exportedCount == 0 ? "Nothing exported." : $"Finished exporting {exportedCount} assets.";
+            var statusText = exportedCount == 0 ? LocaleCN.T("Nothing exported.") : $"{LocaleCN.T("Finished exporting ")}{exportedCount}{LocaleCN.T(" assets.")}";
 
-                if (toExportCount > exportedCount)
-                {
-                    statusText += $" {toExportCount - exportedCount} assets skipped (not extractable or files already exist)";
-                }
+            if (toExportCount > exportedCount)
+            {
+                statusText += $" {toExportCount - exportedCount}{LocaleCN.T(" assets skipped (not extractable or files already exist)")}";
+            }
 
                 StatusStripUpdate(statusText);
 
@@ -667,7 +667,7 @@ namespace AssetStudio.GUI
                         break;
                 }
 
-                var statusText = $"Finished exporting asset list with {toExportAssets.Count()} items.";
+                var statusText = $"{LocaleCN.T("Finished exporting asset list with ")}{toExportAssets.Count()}{LocaleCN.T(" items.")}";
 
                 StatusStripUpdate(statusText);
 
@@ -722,25 +722,25 @@ namespace AssetStudio.GUI
                         }
                         Directory.CreateDirectory(targetPath);
                         //导出FBX
-                        StatusStripUpdate($"Exporting {filename}.fbx");
+                        StatusStripUpdate($"{LocaleCN.T("Exporting ")}{filename}{LocaleCN.T(".fbx")}");
                         try
                         {
                             ExportGameObject(j.gameObject, targetPath);
                         }
                         catch (Exception ex)
                         {
-                            Logger.Error($"Export GameObject:{j.Text} error\r\n{ex.Message}\r\n{ex.StackTrace}");
+                            Logger.Error($"{LocaleCN.T("Export GameObject:")}{j.Text}{LocaleCN.T(" error\r\n")}{ex.Message}\r\n{ex.StackTrace}");
                         }
 
                         Progress.Report(++k, count);
-                        StatusStripUpdate($"Finished exporting {filename}.fbx");
+                        StatusStripUpdate($"{LocaleCN.T("Finished exporting ")}{filename}{LocaleCN.T(".fbx")}");
                     }
                 }
                 if (Properties.Settings.Default.openAfterExport)
                 {
                     OpenFolderInExplorer(savePath);
                 }
-                StatusStripUpdate("Finished");
+                StatusStripUpdate(LocaleCN.T("Finished"));
 
                 IEnumerable<TreeNode> GetNodes(TreeNodeCollection nodes)
                 {
@@ -777,7 +777,7 @@ namespace AssetStudio.GUI
             return Task.Run(() =>
             {
                 Progress.Reset();
-                StatusStripUpdate($"Exporting {animator.Text}");
+                StatusStripUpdate($"{LocaleCN.T("Exporting ")}{animator.Text}");
                 try
                 {
                     ExportAnimator(animator, exportPath, animationList);
@@ -786,12 +786,12 @@ namespace AssetStudio.GUI
                         OpenFolderInExplorer(exportPath);
                     }
                     Progress.Report(1, 1);
-                    StatusStripUpdate($"Finished exporting {animator.Text}");
+                    StatusStripUpdate($"{LocaleCN.T("Finished exporting ")}{animator.Text}");
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error($"Export Animator:{animator.Text} error\r\n{ex.Message}\r\n{ex.StackTrace}");
-                    StatusStripUpdate("Error in export");
+                Logger.Error($"{LocaleCN.T("Export Animator:")}{animator.Text}{LocaleCN.T(" error\r\n")}{ex.Message}\r\n{ex.StackTrace}");
+                StatusStripUpdate(LocaleCN.T("Error in export"));
                 }
             });
         }
@@ -809,17 +809,17 @@ namespace AssetStudio.GUI
                     Progress.Reset();
                     foreach (var gameObject in gameObjects)
                     {
-                        StatusStripUpdate($"Exporting {gameObject.m_Name}");
+                        StatusStripUpdate($"{LocaleCN.T("Exporting ")}{gameObject.m_Name}");
                         try
                         {
                             var subExportPath = Path.Combine(exportPath, gameObject.m_Name) + Path.DirectorySeparatorChar;
                             ExportGameObject(gameObject, subExportPath, animationList);
-                            StatusStripUpdate($"Finished exporting {gameObject.m_Name}");
+                            StatusStripUpdate($"{LocaleCN.T("Finished exporting ")}{gameObject.m_Name}");
                         }
                         catch (Exception ex)
                         {
-                            Logger.Error($"Export GameObject:{gameObject.m_Name} error\r\n{ex.Message}\r\n{ex.StackTrace}");
-                            StatusStripUpdate("Error in export");
+                        Logger.Error($"{LocaleCN.T("Export GameObject:")}{gameObject.m_Name}{LocaleCN.T(" error\r\n")}{ex.Message}\r\n{ex.StackTrace}");
+                        StatusStripUpdate(LocaleCN.T("Error in export"));
                         }
 
                         Progress.Report(++i, count);
@@ -831,7 +831,7 @@ namespace AssetStudio.GUI
                 }
                 else
                 {
-                    StatusStripUpdate("No Object selected for export.");
+                    StatusStripUpdate(LocaleCN.T("No Object selected for export."));
                 }
             });
         }
@@ -842,7 +842,7 @@ namespace AssetStudio.GUI
             {
                 var name = Path.GetFileName(exportPath);
                 Progress.Reset();
-                StatusStripUpdate($"Exporting {name}");
+                    StatusStripUpdate($"{LocaleCN.T("Exporting ")}{name}");
                 try
                 {
                     ExportGameObjectMerge(gameObjects, exportPath, animationList);
@@ -851,8 +851,8 @@ namespace AssetStudio.GUI
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error($"Export Model:{name} error\r\n{ex.Message}\r\n{ex.StackTrace}");
-                    StatusStripUpdate("Error in export");
+                    Logger.Error($"{LocaleCN.T("Export Model:")}{name}{LocaleCN.T(" error\r\n")}{ex.Message}\r\n{ex.StackTrace}");
+                    StatusStripUpdate(LocaleCN.T("Error in export"));
                 }
                 if (Properties.Settings.Default.openAfterExport)
                 {
@@ -870,7 +870,7 @@ namespace AssetStudio.GUI
                 foreach (var node in nodes)
                 {
                     var name = node.Text;
-                    StatusStripUpdate($"Exporting {name}");
+            StatusStripUpdate($"{LocaleCN.T("Exporting ")}{name}");
                     var gameObjects = new List<GameObject>();
                     GetSelectedParentNode(node.Nodes, gameObjects);
                     if (gameObjects.Count > 0)
@@ -880,17 +880,17 @@ namespace AssetStudio.GUI
                         {
                             ExportGameObjectMerge(gameObjects, subExportPath, animationList);
                             Progress.Report(++i, nodes.Count);
-                            StatusStripUpdate($"Finished exporting {name}");
+                    StatusStripUpdate($"{LocaleCN.T("Finished exporting ")}{name}");
                         }
                         catch (Exception ex)
                         {
-                            Logger.Error($"Export Model:{name} error\r\n{ex.Message}\r\n{ex.StackTrace}");
-                            StatusStripUpdate("Error in export");
-                        }
+                        Logger.Error($"{LocaleCN.T("Export Model:")}{name}{LocaleCN.T(" error\r\n")}{ex.Message}\r\n{ex.StackTrace}");
+                        StatusStripUpdate(LocaleCN.T("Error in export"));
                     }
-                    else
+                }
+                else
                     {
-                        StatusStripUpdate("Empty node selected for export.");
+                        StatusStripUpdate(LocaleCN.T("Empty node selected for export."));
                     }
                 }
                 if (Properties.Settings.Default.openAfterExport)
@@ -920,7 +920,7 @@ namespace AssetStudio.GUI
             if (!assemblyLoader.Loaded)
             {
                 var openFolderDialog = new OpenFolderDialog();
-                openFolderDialog.Title = "Select Assembly Folder";
+                openFolderDialog.Title = LocaleCN.T("Select Assembly Folder");
                 if (openFolderDialog.ShowDialog() == DialogResult.OK)
                 {
                     assemblyLoader.Load(openFolderDialog.Folder);

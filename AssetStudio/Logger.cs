@@ -31,7 +31,7 @@ namespace AssetStudio
                     catch
                     {
                         _fileLogging = false;
-                        Error("log file is already in use, disabling...");
+                        Error(Locale.T("log file is already in use, disabling..."));
                         return;
                     }
                 }

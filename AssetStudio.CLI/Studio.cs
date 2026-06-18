@@ -77,7 +77,7 @@ namespace AssetStudio.CLI
 
         private static int ExtractBundleFile(FileReader reader, string savePath)
         {
-            Logger.Info($"Decompressing {reader.FileName} ...");
+            Logger.Info($"正在解压 {reader.FileName} ...");
             try
             {
                 var bundleFile = new BundleFile(reader, Game);
@@ -90,14 +90,14 @@ namespace AssetStudio.CLI
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Mr0k)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"游戏类型不匹配，期望 {nameof(Mr0k)} 但得到 {Game.Name} ({Game.GetType().Name}) !!");
             }
             return 0;
         }
 
         private static int ExtractWebDataFile(FileReader reader, string savePath)
         {
-            Logger.Info($"Decompressing {reader.FileName} ...");
+            Logger.Info($"正在解压 {reader.FileName} ...");
             var webFile = new WebFile(reader);
             reader.Dispose();
             if (webFile.fileList.Count > 0)
@@ -111,7 +111,7 @@ namespace AssetStudio.CLI
         private static int ExtractBlkFile(FileReader reader, string savePath)
         {
             int total = 0;
-            Logger.Info($"Decompressing {reader.FileName} ...");
+            Logger.Info($"正在解压 {reader.FileName} ...");
             try
             {
                 using var stream = BlkUtils.Decrypt(reader, (Blk)Game);
@@ -134,7 +134,7 @@ namespace AssetStudio.CLI
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Blk)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"游戏类型不匹配，期望 {nameof(Blk)} 但得到 {Game.Name} ({Game.GetType().Name}) !!");
             }
             return total;
         }
@@ -142,7 +142,7 @@ namespace AssetStudio.CLI
         private static int ExtractBlockFile(FileReader reader, string savePath)
         {
             int total = 0;
-            Logger.Info($"Decompressing {reader.FileName} ...");
+            Logger.Info($"正在解压 {reader.FileName} ...");
             using var stream = new OffsetStream(reader.BaseStream, 0);
             do
             {
@@ -157,7 +157,7 @@ namespace AssetStudio.CLI
 
         private static int ExtractMhyFile(FileReader reader, string savePath)
         {
-            Logger.Info($"Decompressing {reader.FileName} ...");
+            Logger.Info($"正在解压 {reader.FileName} ...");
             try
             {
                 var mhy0File = new MhyFile(reader, (Mhy)Game);
@@ -170,7 +170,7 @@ namespace AssetStudio.CLI
             }
             catch (InvalidCastException)
             {
-                Logger.Error($"Game type mismatch, Expected {nameof(Mhy)} but got {Game.Name} ({Game.GetType().Name}) !!");
+                Logger.Error($"游戏类型不匹配，期望 {nameof(Mhy)} 但得到 {Game.Name} ({Game.GetType().Name}) !!");
             }
             return 0;
         }
@@ -203,7 +203,7 @@ namespace AssetStudio.CLI
         {
             if (exportableAssets.Count > 0)
             {
-                Logger.Info("Updating Containers...");
+                Logger.Info("正在更新容器...");
                 foreach (var asset in exportableAssets)
                 {
                     if (int.TryParse(asset.Container, out var value))
@@ -224,7 +224,7 @@ namespace AssetStudio.CLI
                         }
                     }
                 }
-                Logger.Info("Updated !!");
+                Logger.Info("已更新 !!");
             }
         }
 
@@ -409,7 +409,7 @@ namespace AssetStudio.CLI
                 exportPath += Path.DirectorySeparatorChar;
 
                 var current = Interlocked.Increment(ref currentIndex);
-                Logger.Info($"[{current}/{toExportCount}] Exporting {asset.TypeString}: {asset.Text}");
+                Logger.Info($"[{current}/{toExportCount}] 正在导出 {asset.TypeString}：{asset.Text}");
 
                 try
                 {
@@ -437,15 +437,15 @@ namespace AssetStudio.CLI
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error($"Export {asset.Type}:{asset.Text} error\r\n{ex.Message}\r\n{ex.StackTrace}");
+                    Logger.Error($"导出 {asset.Type}:{asset.Text} 出错\r\n{ex.Message}\r\n{ex.StackTrace}");
                 }
             });
 
-            var statusText = exportedCount == 0 ? "Nothing exported." : $"Finished exporting {exportedCount} assets.";
+            var statusText = exportedCount == 0 ? "无任何导出。" : $"导出完成：{exportedCount} 个资源。";
 
             if (toExportCount > exportedCount)
             {
-                statusText += $" {toExportCount - exportedCount} assets skipped (not extractable or files already exist)";
+                statusText += $" {toExportCount - exportedCount} 个资源跳过（不可提取或文件已存在）";
             }
 
             Logger.Info(statusText);
@@ -493,11 +493,11 @@ namespace AssetStudio.CLI
                     break;
             }
 
-            var statusText = $"Finished exporting asset list with {toExportAssets.Count()} items.";
+            var statusText = $"资源列表导出完成，共 {toExportAssets.Count()} 项。";
 
             Logger.Info(statusText);
 
-            Logger.Info($"AssetMap build successfully !!");
+            Logger.Info($"资源映射构建成功 !!");
         }
 
         public static TypeTree MonoBehaviourToTypeTree(MonoBehaviour m_MonoBehaviour)

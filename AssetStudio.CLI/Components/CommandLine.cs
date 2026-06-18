@@ -94,9 +94,9 @@ namespace AssetStudio.CLI
 
         public OptionsBinder()
         {
-            Silent = new Option<bool>("--silent", "Hide log messages.");
-            LoggerFlags = new Option<LoggerEvent[]>("--logger_flags", "Flags to control toggle log events.") { AllowMultipleArgumentsPerToken = true, ArgumentHelpName = "Verbose|Debug|Info|etc.." };
-            TypeFilter = new Option<string[]>("--types", "Specify unity class type(s)") { AllowMultipleArgumentsPerToken = true, ArgumentHelpName = "Texture2D|Shader:Parse|Sprite:Both|etc.." };
+            Silent = new Option<bool>("--silent", "隐藏日志消息。");
+            LoggerFlags = new Option<LoggerEvent[]>("--logger_flags", "控制日志事件切换的标志。") { AllowMultipleArgumentsPerToken = true, ArgumentHelpName = "详细|调试|信息|等等.." };
+            TypeFilter = new Option<string[]>("--types", "指定 Unity 类类型") { AllowMultipleArgumentsPerToken = true, ArgumentHelpName = "Texture2D|Shader:解析|Sprite:全部|等等.." };
             NameFilter = new Option<Regex[]>("--names", result =>
             {
                 var items = new List<Regex>();
@@ -127,7 +127,7 @@ namespace AssetStudio.CLI
                 }
 
                 return items.ToArray();
-            }, false, "Specify name regex filter(s).")
+            }, false, "指定名称正则表达式筛选。")
             { AllowMultipleArgumentsPerToken = true };
             ContainerFilter = new Option<Regex[]>("--containers", result =>
             {
@@ -159,26 +159,26 @@ namespace AssetStudio.CLI
                 }
 
                 return items.ToArray();
-            }, false, "Specify container regex filter(s).")
+            }, false, "指定容器正则表达式筛选。")
             { AllowMultipleArgumentsPerToken = true };
-            GameName = new Option<string>("--game", $"Specify Game.") { IsRequired = true };
-            KeyIndex = new Option<int>("--key_index", "Specify key index.") { ArgumentHelpName = UnityCNManager.ToString() };
-            MapOp = new Option<MapOpType>("--map_op", "Specify which map to build.");
-            MapType = new Option<ExportListType>("--map_type", "AssetMap output type.");
-            MapName = new Option<string>("--map_name", () => "assets_map", "Specify AssetMap file name.");
-            UnityVersion = new Option<string>("--unity_version", "Specify Unity version.");
-            GroupAssetsType = new Option<AssetGroupOption>("--group_assets", "Specify how exported assets should be grouped.");
-            AssetExportType = new Option<ExportType>("--export_type", "Specify how assets should be exported.");
-            ImageFormat = new Option<ImageFormat>("--image_format", "Specify texture export format for Texture2D and Sprite assets (Png, Jpeg, Bmp, Webp).");
-            AIFile = new Option<FileInfo>("--ai_file", "Specify asset_index json file path (to recover GI containers).").LegalFilePathsOnly();
-            DummyDllFolder = new Option<DirectoryInfo>("--dummy_dlls", "Specify DummyDll path.").LegalFilePathsOnly();
-            Input = new Argument<FileInfo>("input_path", "Input file/folder.").LegalFilePathsOnly();
-            Output = new Argument<DirectoryInfo>("output_path", "Output folder.").LegalFilePathsOnly();
+            GameName = new Option<string>("--game", $"指定游戏。") { IsRequired = true };
+            KeyIndex = new Option<int>("--key_index", "指定密钥索引。") { ArgumentHelpName = UnityCNManager.ToString() };
+            MapOp = new Option<MapOpType>("--map_op", "指定要构建的映射。");
+            MapType = new Option<ExportListType>("--map_type", "资源映射输出类型。");
+            MapName = new Option<string>("--map_name", () => "assets_map", "指定资源映射文件名。");
+            UnityVersion = new Option<string>("--unity_version", "指定 Unity 版本。");
+            GroupAssetsType = new Option<AssetGroupOption>("--group_assets", "指定导出资源的分组方式。");
+            AssetExportType = new Option<ExportType>("--export_type", "指定资源的导出方式。");
+            ImageFormat = new Option<ImageFormat>("--image_format", "指定纹理导出格式（Png, Jpeg, Bmp, Webp）。");
+            AIFile = new Option<FileInfo>("--ai_file", "指定 asset_index json 文件路径（用于恢复 GI 容器）。").LegalFilePathsOnly();
+            DummyDllFolder = new Option<DirectoryInfo>("--dummy_dlls", "指定 DummyDll 路径。").LegalFilePathsOnly();
+            Input = new Argument<FileInfo>("input_path", "输入文件/文件夹。").LegalFilePathsOnly();
+            Output = new Argument<DirectoryInfo>("output_path", "输出文件夹。").LegalFilePathsOnly();
 
             Key = new Option<byte>("--key", result =>
             {
                 return ParseKey(result.Tokens.Single().Value);
-            }, false, "XOR key to decrypt MiHoYoBinData.");
+            }, false, "解密 MiHoYoBinData 的 XOR 密钥。");
 
             LoggerFlags.AddValidator(FilterValidator);
             TypeFilter.AddValidator(FilterValidator);
@@ -193,7 +193,7 @@ namespace AssetStudio.CLI
                 }
                 catch (Exception e)
                 {
-                    result.ErrorMessage = "Invalid byte value.\n" + e.Message;
+                    result.ErrorMessage = "无效的字节值。\n" + e.Message;
                 }
             });
 
@@ -228,7 +228,7 @@ namespace AssetStudio.CLI
             {
                 if (string.IsNullOrWhiteSpace(val))
                 {
-                    result.ErrorMessage = "Empty string.";
+                    result.ErrorMessage = "空字符串。";
                     return;
                 }
 
@@ -238,7 +238,7 @@ namespace AssetStudio.CLI
                 }
                 catch (ArgumentException e)
                 {
-                    result.ErrorMessage = "Invalid Regex.\n" + e.Message;
+                result.ErrorMessage = "无效的正则表达式。\n" + e.Message;
                     return;
                 }
             }

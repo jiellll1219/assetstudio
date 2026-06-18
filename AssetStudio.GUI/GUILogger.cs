@@ -26,7 +26,7 @@ namespace AssetStudio.GUI
                 case LoggerEvent.Error:
                     if (ShowErrorMessage)
                     {
-                        MessageBox.Show(message);
+                        MessageBox.Show(message, LocaleCN.T("Error"));
                     }
                     break;
                 default:

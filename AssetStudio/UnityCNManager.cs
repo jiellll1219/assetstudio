@@ -33,16 +33,16 @@ namespace AssetStudio
             {
                 if (UnityCN.SetKey(unityCN))
                 {
-                    Logger.Info($"[UnityCN] Selected Key is {unityCN}");
+                    Logger.Info($"[UnityCN] 已选择密钥：{unityCN}");
                 }
                 else
                 {
-                    Logger.Info($"[UnityCN] No Key is selected !!");
+                    Logger.Info(Locale.T("[UnityCN] No Key is selected !!"));
                 }
             }
             else
             {
-                Logger.Error("Invalid Key !!");
+                Logger.Error(Locale.T("Invalid Key !!"));
                 Logger.Warning(GetEntries().Select(x => x.ToString()).ToString());
             }
         }
@@ -60,7 +60,7 @@ namespace AssetStudio
             }
             catch(Exception e)
             {
-                Logger.Error($"[UnityCN] Invalid Index, check if list is not empty !!\n{e.Message}");
+                Logger.Error($"{Locale.T("[UnityCN] Invalid Index, check if list is not empty !!")}\n{e.Message}");
                 key = null;
                 return false;
             }

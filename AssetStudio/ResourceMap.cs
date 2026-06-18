@@ -13,7 +13,7 @@ namespace AssetStudio
         {
             if (!string.IsNullOrEmpty(path))
             {
-                Logger.Info(string.Format("Parsing...."));
+                Logger.Info(Locale.T("Parsing...."));
                 try
                 {
                     using var stream = File.OpenRead(path);
@@ -21,11 +21,11 @@ namespace AssetStudio
                 }
                 catch (Exception e)
                 {
-                    Logger.Error("AssetMap was not loaded");
+                    Logger.Error(Locale.T("AssetMap was not loaded"));
                     Console.WriteLine(e.ToString());
                     return;
                 }
-                Logger.Info("Loaded !!");
+                Logger.Info(Locale.T("Loaded !!"));
             }
         }
 
