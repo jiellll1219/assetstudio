@@ -10,6 +10,8 @@ namespace AssetStudio
         public uint size;
         public string path;
 
+        public StreamingInfo() { }
+
         public StreamingInfo(ObjectReader reader)
         {
             var version = reader.version;
@@ -33,6 +35,8 @@ namespace AssetStudio
         public int m_Aniso;
         public float m_MipBias;
         public int m_WrapMode;
+
+        public GLTextureSettings() { }
 
         public GLTextureSettings(ObjectReader reader)
         {
@@ -66,6 +70,15 @@ namespace AssetStudio
         public bool m_MipMap;
         public int m_MipCount;
         public GLTextureSettings m_TextureSettings;
+        /// <summary>
+        /// Unity's TextureUsageMode, which the file calls m_LightmapFormat. 3 (NormalmapDXT5nm) marks a normal map
+        /// stored for Unity's UnpackNormalmapRGorAG: x in alpha (DXT5nm, red left at 1) or in red (BC5, alpha left
+        /// at 1), y in green, and no z. 0 when the file is older than Unity 3. Left out of the JSON export, which
+        /// writes the same fields as before it was kept.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public int m_LightmapFormat;
+        public byte[] m_PlatformBlob;
         public ResourceReader image_data;
         public StreamingInfo m_StreamData;
 
@@ -89,7 +102,7 @@ namespace AssetStudio
             {
                 var m_MipsStripped = reader.ReadInt32();
             }
-            m_TextureFormat = (TextureFormat)reader.ReadInt32();
+            m_TextureFormat = ReadTextureFormat(reader.ReadInt32(), version, reader.Game.Type);
             if (version[0] < 5 || (version[0] == 5 && version[1] < 2)) //5.2 down
             {
                 m_MipMap = reader.ReadBoolean();
@@ -146,7 +159,7 @@ namespace AssetStudio
             m_TextureSettings = new GLTextureSettings(reader);
             if (version[0] >= 3) //3.0 and up
             {
-                var m_LightmapFormat = reader.ReadInt32();
+                m_LightmapFormat = reader.ReadInt32();
             }
             if (version[0] > 3 || (version[0] == 3 && version[1] >= 5)) //3.5.0 and up
             {
@@ -157,7 +170,6 @@ namespace AssetStudio
             if (hasPlatformBlob && (version[0] > 2020 || (version[0] == 2020 && version[1] >= 2))) //2020.2 and up (includes Unity 6)
             {
                 var blobLen = reader.ReadInt32();
-                byte[] m_PlatformBlob = null;
                 // Sanity check: blobLen should be reasonable (not negative, not larger than remaining object bytes)
                 var remainingBytes = reader.byteSize - (reader.Position - reader.byteStart);
                 if (blobLen > 0 && blobLen <= remainingBytes)
@@ -167,6 +179,7 @@ namespace AssetStudio
                 else if (blobLen > 0)
                 {
                     // Invalid blob length - backtrack
+                    Logger.Warning($"Texture2D \"{m_Name}\": m_PlatformBlob length {blobLen} is larger than the {remainingBytes} bytes left in the object, rewinding 4 bytes");
                     reader.Position -= 4;
                 }
                 // Always align after PlatformBlob array (even if empty)
@@ -185,13 +198,30 @@ namespace AssetStudio
             ResourceReader resourceReader;
             if (!string.IsNullOrEmpty(m_StreamData?.path))
             {
-                resourceReader = new ResourceReader(m_StreamData.path, assetsFile, m_StreamData.offset, m_StreamData.size);
+                resourceReader = new ResourceReader(m_StreamData.path, assetsFile, m_StreamData.offset, m_StreamData.size, ClassIDType.Texture2D);
             }
             else
             {
                 resourceReader = new ResourceReader(reader, reader.BaseStream.Position, image_data_size);
             }
             image_data = resourceReader;
+        }
+
+        /// <summary>
+        /// The serialized m_TextureFormat as a <see cref="TextureFormat"/>. The fork line this code comes from
+        /// (the Genshin AssetStudio forks, then RazTools/Studio) had an R16 variant at 66 ("R16_2", later "R16_Alt"),
+        /// which miHoYo's engine writes, and numbered Unity's ASTC_HDR_4x4 to RGBA64 (66-74) one higher. Files of
+        /// miHoYo games, and files from before Unity 2019.1 (which has no format 66), are still read that way;
+        /// every other file gets Unity's numbers.
+        /// </summary>
+        public static TextureFormat ReadTextureFormat(int value, int[] version, GameType game)
+        {
+            var legacyNumbering = game.IsMhyGroup() || (version[0] > 0 && version[0] < 2019);
+            if (legacyNumbering && value >= 66 && value <= 75)
+            {
+                return value == 66 ? TextureFormat.R16 : (TextureFormat)(value - 1);
+            }
+            return (TextureFormat)value;
         }
     }
 
@@ -258,15 +288,23 @@ namespace AssetStudio
         R8,
         ETC_RGB4Crunched,
         ETC2_RGBA8Crunched,
-        R16_Alt,
-        ASTC_HDR_4x4,
-        ASTC_HDR_5x5,
-        ASTC_HDR_6x6,
-        ASTC_HDR_8x8,
-        ASTC_HDR_10x10,
-        ASTC_HDR_12x12,
-        RG32,
-        RGB48,
-        RGBA64
+        //from here on the values are Unity's (66 and up were one higher here until 2.4.2, see Texture2D.ReadTextureFormat)
+        ASTC_HDR_4x4 = 66, //Unity 2019.1
+        ASTC_HDR_5x5 = 67,
+        ASTC_HDR_6x6 = 68,
+        ASTC_HDR_8x8 = 69,
+        ASTC_HDR_10x10 = 70,
+        ASTC_HDR_12x12 = 71,
+        RG32 = 72, //Unity 2020.2
+        RGB48 = 73,
+        RGBA64 = 74,
+        R8_SIGNED = 75, //Unity 2023.2
+        RG16_SIGNED = 76,
+        RGB24_SIGNED = 77,
+        RGBA32_SIGNED = 78,
+        R16_SIGNED = 79,
+        RG32_SIGNED = 80,
+        RGB48_SIGNED = 81,
+        RGBA64_SIGNED = 82
     }
 }

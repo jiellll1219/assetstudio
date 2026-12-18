@@ -28,9 +28,26 @@ namespace AssetStudio
         public long Length => BaseStream.Length;
         public long Remaining => Length - Position;
 
+        // Reads exactly count bytes into the primitive buffer through the virtual Read
+        // (so ObjectReader's bounds check applies). A short read means the end of the
+        // stream: throw like BinaryReader does, instead of decoding stale buffer bytes.
+        private void FillPrimitiveBuffer(int count)
+        {
+            var offset = 0;
+            while (offset < count)
+            {
+                var read = Read(buffer, offset, count - offset);
+                if (read == 0)
+                {
+                    throw new EndOfStreamException("Unable to read beyond the end of the stream.");
+                }
+                offset += read;
+            }
+        }
+
         public override short ReadInt16()
         {
-            Read(buffer, 0, 2);
+            FillPrimitiveBuffer(2);
             if (Endian == EndianType.BigEndian)
             {
                 return BinaryPrimitives.ReadInt16BigEndian(buffer);
@@ -40,7 +57,7 @@ namespace AssetStudio
 
         public override int ReadInt32()
         {
-            Read(buffer, 0, 4);
+            FillPrimitiveBuffer(4);
             if (Endian == EndianType.BigEndian)
             {
                 return BinaryPrimitives.ReadInt32BigEndian(buffer);
@@ -50,7 +67,7 @@ namespace AssetStudio
 
         public override long ReadInt64()
         {
-            Read(buffer, 0, 8);
+            FillPrimitiveBuffer(8);
             if (Endian == EndianType.BigEndian)
             {
                 return BinaryPrimitives.ReadInt64BigEndian(buffer);
@@ -60,7 +77,7 @@ namespace AssetStudio
 
         public override ushort ReadUInt16()
         {
-            Read(buffer, 0, 2);
+            FillPrimitiveBuffer(2);
             if (Endian == EndianType.BigEndian)
             {
                 return BinaryPrimitives.ReadUInt16BigEndian(buffer);
@@ -70,7 +87,7 @@ namespace AssetStudio
 
         public override uint ReadUInt32()
         {
-            Read(buffer, 0, 4);
+            FillPrimitiveBuffer(4);
             if (Endian == EndianType.BigEndian)
             {
                 return BinaryPrimitives.ReadUInt32BigEndian(buffer);
@@ -80,7 +97,7 @@ namespace AssetStudio
 
         public override ulong ReadUInt64()
         {
-            Read(buffer, 0, 8);
+            FillPrimitiveBuffer(8);
             if (Endian == EndianType.BigEndian)
             {
                 return BinaryPrimitives.ReadUInt64BigEndian(buffer);
@@ -90,7 +107,7 @@ namespace AssetStudio
 
         public override float ReadSingle()
         {
-            Read(buffer, 0, 4);
+            FillPrimitiveBuffer(4);
             if (Endian == EndianType.BigEndian)
             {
                 return BinaryPrimitives.ReadSingleBigEndian(buffer);
@@ -100,37 +117,81 @@ namespace AssetStudio
 
         public override double ReadDouble()
         {
-            Read(buffer, 0, 8);
+            FillPrimitiveBuffer(8);
             if (Endian == EndianType.BigEndian)
             {
                 return BinaryPrimitives.ReadDoubleBigEndian(buffer);
             }
             return BinaryPrimitives.ReadDoubleLittleEndian(buffer);
         }
+        // As BinaryReader.ReadBytes: up to count bytes, fewer at the end of the stream. A count larger than
+        // what is left (a bad length read from a file) is cut to what is left before anything is allocated,
+        // and the bytes are read into one array. Reads go through the virtual Read, so ObjectReader's bounds
+        // check still throws for a read past the end of its object.
         public override byte[] ReadBytes(int count)
         {
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
             if (count == 0)
             {
                 return Array.Empty<byte>();
             }
 
-            var buffer = ArrayPool<byte>.Shared.Rent(0x1000);
-            List<byte> result = new List<byte>();
-            do
+            if (!BaseStream.CanSeek)
             {
-                var readNum = Math.Min(count, buffer.Length);
-                int n = Read(buffer, 0, readNum);
+                return ReadBytesUnknownLength(count);
+            }
+
+            var left = Remaining;
+            if (left <= 0)
+            {
+                return Array.Empty<byte>();
+            }
+            if (count > left)
+            {
+                count = (int)left;
+            }
+
+            var result = new byte[count];
+            var offset = 0;
+            while (offset < count)
+            {
+                var n = Read(result, offset, count - offset);
                 if (n == 0)
                 {
                     break;
                 }
+                offset += n;
+            }
+            if (offset < count)
+            {
+                Array.Resize(ref result, offset);
+            }
+            return result;
+        }
 
-                result.AddRange(buffer[..n]);
-                count -= n;
-            } while (count > 0);
-
-            ArrayPool<byte>.Shared.Return(buffer);
-            return result.ToArray();
+        // A stream without a length: read in chunks, so a bad count cannot allocate more than the stream holds
+        private byte[] ReadBytesUnknownLength(int count)
+        {
+            var chunk = ArrayPool<byte>.Shared.Rent(0x10000);
+            try
+            {
+                using var result = new MemoryStream();
+                while (count > 0)
+                {
+                    var n = Read(chunk, 0, Math.Min(count, chunk.Length));
+                    if (n == 0)
+                    {
+                        break;
+                    }
+                    result.Write(chunk, 0, n);
+                    count -= n;
+                }
+                return result.ToArray();
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(chunk);
+            }
         }
 
         public void AlignStream()

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -25,6 +25,7 @@ namespace AssetStudio.GUI
         {
             InitializeComponent();
             LocaleCN.LocalizeForm(this);
+            Theming.Theme.Apply(this);
             _parent = form;
             _filters = new Dictionary<string, Regex>();
             _assetEntries = new List<AssetEntry>();

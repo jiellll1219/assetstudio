@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using System;
 using System.Collections.Generic;
@@ -261,6 +261,11 @@ namespace AssetStudio.GUI
                             if (!string.IsNullOrEmpty(m_Texture2D.m_StreamData?.path))
                                 assetItem.FullSize = asset.byteSize + m_Texture2D.m_StreamData.size;
                             exportable = ClassIDType.Texture2D.CanExport();
+                            break;
+                        case Texture2DArray m_Texture2DArray:
+                            if (!string.IsNullOrEmpty(m_Texture2DArray.m_StreamData?.path))
+                                assetItem.FullSize = asset.byteSize + m_Texture2DArray.m_StreamData.size;
+                            exportable = ClassIDType.Texture2DArray.CanExport();
                             break;
                         case AudioClip m_AudioClip:
                             if (!string.IsNullOrEmpty(m_AudioClip.m_Source))
@@ -538,12 +543,15 @@ namespace AssetStudio.GUI
                 int i = 0;
                 Progress.Reset();
 
+                // The maxExportTasks setting ("Export tasks" in Export options); 0 is one per CPU core
+                var maxExportTasks = Properties.Settings.Default.maxExportTasks;
                 var parallelOptions = new ParallelOptions
                 {
-                    MaxDegreeOfParallelism = Environment.ProcessorCount
+                    MaxDegreeOfParallelism = maxExportTasks > 0 ? maxExportTasks : Environment.ProcessorCount
                 };
+                var nameFormat = NameFormat;
 
-                Parallel.ForEach(toExportAssets, parallelOptions, asset =>
+                string ExportPathOf(AssetItem asset)
                 {
                     string exportPath;
                     switch ((AssetGroupOption)Properties.Settings.Default.assetGroupOption)
@@ -554,7 +562,13 @@ namespace AssetStudio.GUI
                         case AssetGroupOption.ByContainer: //container path
                             if (!string.IsNullOrEmpty(asset.Container))
                             {
-                                exportPath = Path.HasExtension(asset.Container) ? Path.Combine(savePath, Path.GetDirectoryName(asset.Container)) : Path.Combine(savePath, asset.Container);
+                                // Each folder name made safe, and never outside savePath (see ExportPaths.ContainerFolder)
+                                exportPath = Path.Combine(savePath, ExportPaths.ContainerFolder(asset.Container));
+                                if (!ExportPaths.IsInside(savePath, exportPath))
+                                {
+                                    Logger.Warning($"{asset.TypeString} {asset.Text}: its container \"{asset.Container}\" would leave the output folder, exported by type instead");
+                                    exportPath = Path.Combine(savePath, asset.TypeString);
+                                }
                             }
                             else
                             {
@@ -575,51 +589,67 @@ namespace AssetStudio.GUI
                             exportPath = savePath;
                             break;
                     }
-                    exportPath += Path.DirectorySeparatorChar;
+                    return exportPath + Path.DirectorySeparatorChar;
+                }
 
-                    var currentCount = Interlocked.Increment(ref i);
-                    StatusStripUpdate($"{LocaleCN.T("[")}{currentCount}/{toExportCount}{LocaleCN.T("] Exporting ")}{asset.TypeString}: {asset.Text}");
+                ExportPaths.Reset();
+                // Assets that would get the same file name export one after another, in list order,
+                // so the same asset gets the plain name (or " (1)") on every run; assets with
+                // different names still export in parallel.
+                var sameNameGroups = toExportAssets
+                    .Select(asset => (asset, exportPath: ExportPathOf(asset)))
+                    .GroupBy(x => x.exportPath + "|" + ExportPaths.FileName(x.asset.Text, x.asset.m_PathID, nameFormat), StringComparer.OrdinalIgnoreCase)
+                    .ToList();
 
-                    try
+                Parallel.ForEach(sameNameGroups, parallelOptions, group =>
+                {
+                    foreach (var (asset, exportPath) in group)
                     {
-                        bool exported = false;
-                        switch (exportType)
+                        var currentCount = Interlocked.Increment(ref i);
+                        StatusStripUpdate($"[{currentCount}/{toExportCount}] Exporting {asset.TypeString}: {asset.Text}");
+
+                        try
                         {
-                            case ExportType.Raw:
-                                exported = ExportRawFile(asset, exportPath);
-                                break;
-                            case ExportType.Dump:
-                                exported = ExportDumpFile(asset, exportPath);
-                                break;
-                            case ExportType.Convert:
-                                exported = ExportConvertFile(asset, exportPath);
-                                break;
-                            case ExportType.JSON:
-                                exported = ExportJSONFile(asset, exportPath);
-                                break;
+                            bool exported = false;
+                            switch (exportType)
+                            {
+                                case ExportType.Raw:
+                                    exported = ExportRawFile(asset, exportPath);
+                                    break;
+                                case ExportType.Dump:
+                                    exported = ExportDumpFile(asset, exportPath);
+                                    break;
+                                case ExportType.Convert:
+                                    exported = ExportConvertFile(asset, exportPath);
+                                    break;
+                                case ExportType.JSON:
+                                    exported = ExportJSONFile(asset, exportPath);
+                                    break;
+                                case ExportType.DumpJSON:
+                                    exported = ExportDumpJSONFile(asset, exportPath);
+                                    break;
+                            }
+
+                            if (exported)
+                            {
+                                Interlocked.Increment(ref exportedCount);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Error($"Export {asset.Type}:{asset.Text} error\r\n{ex.Message}\r\n{ex.StackTrace}");
                         }
 
-                        if (exported)
-                        {
-                            Interlocked.Increment(ref exportedCount);
-                        }
+                        Progress.Report(currentCount, toExportCount);
                     }
-                    catch (Exception ex)
-                    {
-                        Logger.Error($"{LocaleCN.T("Export ")}{asset.Type}:{asset.Text}{LocaleCN.T(" error\r\n")}{ex.Message}\r\n{ex.StackTrace}");
-                    }
-
-                    Progress.Report(currentCount, toExportCount);
                 });
 
-            var statusText = exportedCount == 0 ? LocaleCN.T("Nothing exported.") : $"{LocaleCN.T("Finished exporting ")}{exportedCount}{LocaleCN.T(" assets.")}";
-
-            if (toExportCount > exportedCount)
-            {
-                statusText += $" {toExportCount - exportedCount}{LocaleCN.T(" assets skipped (not extractable or files already exist)")}";
-            }
+                var skips = ExportPaths.SkipCounts;
+                var statusText = ExportPaths.Summary(toExportCount, exportedCount, skips.SameName, skips.Existing,
+                    "Options > Allow duplicates exports them as \"name (n)\"", "Options > Overwrite existing files replaces those files");
 
                 StatusStripUpdate(statusText);
+                Logger.Info(statusText);
 
                 if (openAfterExport && exportedCount > 0)
                 {
@@ -948,6 +978,26 @@ namespace AssetStudio.GUI
                 str = JsonConvert.SerializeObject(obj, Newtonsoft.Json.Formatting.Indented, settings);
             }
             return str;
+        }
+
+        // The Dump tab's tree: what DumpAsset shows as text, from the same type tree, as fields to open one by one.
+        // An object without a type tree shows the JSON DumpAsset falls back to.
+        public static DumpNode DumpAssetTree(Object obj, string name)
+        {
+            var resolvePPtr = DumpNode.TargetsIn(obj.assetsFile);
+            var type = obj.serializedType?.m_Type;
+            if (type == null && obj is MonoBehaviour m_MonoBehaviour)
+            {
+                type = MonoBehaviourToTypeTree(m_MonoBehaviour);
+            }
+            var dict = type?.m_Nodes?.Count > 0 ? obj.ToType(type) : null;
+            if (dict != null)
+            {
+                return DumpNode.FromType(name, dict, type, resolvePPtr);
+            }
+            var settings = new JsonSerializerSettings();
+            settings.Converters.Add(new StringEnumConverter());
+            return DumpNode.FromValue(name, Newtonsoft.Json.Linq.JToken.FromObject(obj, JsonSerializer.Create(settings)), resolvePPtr);
         }
 
         public static void OpenFolderInExplorer(string path)

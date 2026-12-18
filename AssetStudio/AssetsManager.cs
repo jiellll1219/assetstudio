@@ -4,8 +4,10 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using static AssetStudio.ImportHelper;
@@ -39,11 +41,24 @@ namespace AssetStudio
 
         internal Dictionary<string, int> assetsFileIndexCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         internal ConcurrentDictionary<string, BinaryReader> resourceFileReaders = new ConcurrentDictionary<string, BinaryReader>(StringComparer.OrdinalIgnoreCase);
+        // Unity 6000.7 and up: the shared type sub-trees every loaded file holds, by hash
+        internal ConcurrentDictionary<string, SerializedFile.TypeTreeInfo> sharedSubTrees = new ConcurrentDictionary<string, SerializedFile.TypeTreeInfo>(StringComparer.OrdinalIgnoreCase);
 
         internal List<string> importFiles = new List<string>();
         internal ConcurrentDictionary<string, byte> importFilesHash = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         internal ConcurrentDictionary<string, byte> noexistFiles = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         internal ConcurrentDictionary<string, byte> assetsFileListHash = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+
+        // Folders the current load started from: the Unity version search works from them
+        private readonly List<string> loadRoots = new List<string>();
+        // Unity version found by scanning a folder ("" = none). Kept across Clear() so the CLI,
+        // which loads and clears one file at a time, scans each folder once.
+        private readonly ConcurrentDictionary<string, string> folderVersionCache = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Position of each source file in load order; decides list order and which duplicate wins
+        private readonly ConcurrentDictionary<string, int> importOrder = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private int nextImportOrder;
+        // fileName -> index in assetsFileList, guarded by assetsFileListLock
+        private readonly Dictionary<string, int> assetsFileIndexByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         public void LoadFiles(params string[] files)
         {
@@ -53,15 +68,35 @@ namespace AssetStudio
                 Progress.Silent = true;
             }
 
-            var path = Path.GetDirectoryName(Path.GetFullPath(files[0]));
-            // Priority 3: Scan for globalgamemanagers or data.unity3d to detect Unity version
-            DetectUnityVersionFromFolder(path);
+            // Folders given with or instead of files (e.g. two folders dropped on the GUI)
+            // load what is inside them; opening a folder as a file used to crash the load.
+            var paths = new List<string>();
+            loadRoots.Clear();
+            foreach (var file in files)
+            {
+                if (Directory.Exists(file))
+                {
+                    var folder = Path.GetFullPath(file);
+                    AddLoadRoot(folder);
+                    MergeSplitAssets(folder, true);
+                    paths.AddRange(ListFilesToLoad(folder));
+                }
+                else
+                {
+                    AddLoadRoot(Path.GetDirectoryName(Path.GetFullPath(file)));
+                    paths.Add(file);
+                }
+            }
 
-            MergeSplitAssets(path);
-            var toReadFile = ProcessingSplitFiles(files.ToList());
-            if (ResolveDependencies)
-                toReadFile = AssetsHelper.ProcessDependencies(toReadFile);
-            Load(toReadFile);
+            if (paths.Count > 0)
+            {
+                var path = Path.GetDirectoryName(Path.GetFullPath(paths[0]));
+                MergeSplitAssets(path);
+                var toReadFile = ProcessingSplitFiles(paths);
+                if (ResolveDependencies)
+                    toReadFile = AssetsHelper.ProcessDependencies(toReadFile);
+                Load(toReadFile);
+            }
 
             if (Silent)
             {
@@ -78,11 +113,11 @@ namespace AssetStudio
                 Progress.Silent = true;
             }
 
-            // Priority 3: Scan for globalgamemanagers or data.unity3d to detect Unity version
-            DetectUnityVersionFromFolder(path);
+            loadRoots.Clear();
+            AddLoadRoot(Path.GetFullPath(path));
 
             MergeSplitAssets(path, true);
-            var files = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories).ToList();
+            var files = ListFilesToLoad(path);
             var toReadFile = ProcessingSplitFiles(files);
             Load(toReadFile);
 
@@ -95,10 +130,19 @@ namespace AssetStudio
 
         private void Load(string[] files)
         {
+            lock (assetsFileListLock)
+            {
+                RebuildFileIndex();
+            }
             foreach (var file in files)
             {
-                Logger.Verbose($"缓存 {file} 路径和名称以过滤重复项");
-                importFiles.Add(file);
+                Logger.Verbose($"caching {file} path and name to filter out duplicates");
+                lock (importFilesLock)
+                {
+                    RecordImportOrder(file);
+                    importFiles.Add(file);
+                }
+
                 importFilesHash.TryAdd(Path.GetFileName(file), 0);
             }
 
@@ -141,7 +185,15 @@ namespace AssetStudio
                         {
                             fileToLoad = importFiles[i];
                         }
-                        LoadFile(fileToLoad);
+                        try
+                        {
+                            LoadFile(fileToLoad);
+                        }
+                        catch (Exception e) when (e is not OperationCanceledException)
+                        {
+                            // One unreadable file (locked, access denied, a folder) must not abort the whole load
+                            Logger.Error($"Error while loading {fileToLoad}", e);
+                        }
 
                         int progress = Interlocked.Increment(ref totalProgress);
                         // Use approximate count since it may grow
@@ -157,11 +209,31 @@ namespace AssetStudio
                 processedCount = currentBatchEnd;
             }
 
+            lock (assetsFileListLock)
+            {
+                // Threads finish in any order: put the files back in load order, so object lists,
+                // export order and which duplicate gets a " (1)" suffix are the same on every run.
+                var ordered = assetsFileList
+                    .OrderBy(ImportOrderOf)
+                    .ThenBy(f => f.fileName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                assetsFileList.Clear();
+                assetsFileList.AddRange(ordered);
+                RebuildFileIndex();
+                assetsFileIndexCache.Clear();
+            }
+
             importFiles.Clear();
             importFilesHash.Clear();
             noexistFiles.Clear();
             assetsFileListHash.Clear();
             AssetsHelper.ClearOffsets();
+
+            // Unity 6000.5 and up: type trees stored outside their file, and shared sub-trees, from any loaded file
+            foreach (var assetsFile in assetsFileList.Where(x => x.HasPendingTypeTrees))
+            {
+                assetsFile.ResolveTypeTrees();
+            }
 
             if (!SkipProcess)
             {
@@ -171,73 +243,229 @@ namespace AssetStudio
         }
 
         /// <summary>
-        /// Priority 3: Detect Unity version from globalgamemanagers or data.unity3d files
+        /// "0.0.0" is the placeholder Unity writes when a build strips its version
+        /// (BuildAssetBundleOptions.AssetBundleStripUnityVersion), and "5.x.x" is a generic
+        /// header value: neither is a version files can be parsed with.
         /// </summary>
-        private void DetectUnityVersionFromFolder(string path)
+        public static bool IsUsableUnityVersion(string version)
         {
-            if (!string.IsNullOrEmpty(detectedFolderVersion))
+            if (string.IsNullOrEmpty(version))
             {
-                return; // Already detected
+                return false;
+            }
+            var match = Regex.Match(version, @"^(\d+)\.(\d+)\.(\d+)");
+            return match.Success && int.Parse(match.Groups[1].Value) > 0;
+        }
+
+        /// <summary>
+        /// Every file under root to load: skips folders it cannot read, and loose copies of
+        /// bundles unpacked next to them (folders named like "x.bundle_unpacked") so their
+        /// CAB files don't load twice. Open such a folder directly to load it.
+        /// </summary>
+        public static List<string> ListFilesToLoad(string root)
+        {
+            var skipped = 0;
+            var options = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = 0,
+                MatchType = MatchType.Win32,
+            };
+            var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), options)
+            {
+                ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory,
+                ShouldRecursePredicate = (ref FileSystemEntry entry) =>
+                {
+                    if (IsUnpackedBundleFolder(entry.FileName.ToString()))
+                    {
+                        skipped++;
+                        return false;
+                    }
+                    return true;
+                },
+            }.ToList();
+            if (skipped > 0)
+            {
+                Logger.Info($"Skipped {skipped} unpacked bundle folder(s) (*.bundle_unpacked etc.) under {root}; open one directly to load it");
+            }
+            return files;
+        }
+
+        private static readonly string[] unpackedBundleSuffixes = { ".bundle_unpacked", ".unity3d_unpacked", ".ab_unpacked", ".assetbundle_unpacked", ".assets_unpacked" };
+
+        private static bool IsUnpackedBundleFolder(string folderName) =>
+            unpackedBundleSuffixes.Any(suffix => folderName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+
+        private static bool IsInsideUnpackedBundleFolder(string path)
+        {
+            var dir = Path.GetDirectoryName(path);
+            return !string.IsNullOrEmpty(dir) && dir.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(IsUnpackedBundleFolder);
+        }
+
+        private void AddLoadRoot(string folder)
+        {
+            if (!string.IsNullOrEmpty(folder) && !loadRoots.Contains(folder, StringComparer.OrdinalIgnoreCase))
+            {
+                loadRoots.Add(folder);
+            }
+        }
+
+        // Called under importFilesLock
+        private void RecordImportOrder(string file)
+        {
+            importOrder.TryAdd(Path.GetFullPath(file), nextImportOrder++);
+        }
+
+        private int ImportOrderOf(SerializedFile file)
+        {
+            var source = file.originalPath ?? file.fullName;
+            return source != null && importOrder.TryGetValue(Path.GetFullPath(source), out var order) ? order : int.MaxValue;
+        }
+
+        // Called under assetsFileListLock
+        private void RebuildFileIndex()
+        {
+            assetsFileIndexByName.Clear();
+            for (var i = 0; i < assetsFileList.Count; i++)
+            {
+                assetsFileIndexByName[assetsFileList[i].fileName] = i;
+            }
+        }
+
+        // Called under assetsFileListLock. Adds the file, or decides between it and a file of the
+        // same name: a copy from a bundle beats a loose copy, otherwise the one earlier in load
+        // order wins whichever thread got here first. Returns false if the new file was dropped.
+        private bool AddOrReplaceAssetsFile(SerializedFile assetsFile, string source)
+        {
+            if (!assetsFileIndexByName.TryGetValue(assetsFile.fileName, out var index))
+            {
+                assetsFileIndexByName[assetsFile.fileName] = assetsFileList.Count;
+                assetsFileListHash.TryAdd(assetsFile.fileName, 0);
+                assetsFileList.Add(assetsFile);
+                return true;
             }
 
+            var existing = assetsFileList[index];
+            var replace = existing.IsFromBundle != assetsFile.IsFromBundle
+                ? assetsFile.IsFromBundle
+                : ImportOrderOf(assetsFile) < ImportOrderOf(existing);
+            if (!replace)
+            {
+                Logger.Info($"Skipping {source} ({assetsFile.fileName}): already have the {(existing.IsFromBundle ? "bundle" : "standalone")} copy from {existing.originalPath ?? existing.fullName}");
+                return false;
+            }
+
+            Logger.Info($"Using {source} for {assetsFile.fileName} instead of {existing.originalPath ?? existing.fullName}");
+            assetsFileList[index] = assetsFile;
+            existing.reader?.Dispose();
+            return true;
+        }
+
+        /// <summary>
+        /// Looks for the real Unity version near the loaded files, for files whose version is
+        /// stripped: first inside each load folder (globalgamemanagers, data.unity3d, a few
+        /// bundles), then up to four parent folders and their *_Data folders, where the player's
+        /// own data files keep the version even when its bundles strip it
+        /// (e.g. StreamingAssets/aa/... -> SNAP_Data/data.unity3d). Each folder is scanned once.
+        /// </summary>
+        private string FindUnityVersionNearLoad()
+        {
+            foreach (var root in loadRoots)
+            {
+                var version = folderVersionCache.GetOrAdd(root, ScanForUnityVersion);
+                if (!string.IsNullOrEmpty(version))
+                {
+                    return version;
+                }
+            }
+            return null;
+        }
+
+        internal string ScanForUnityVersion(string root)
+        {
             try
             {
-                // Look for globalgamemanagers file (common in PC builds)
-                var globalGameManagersFiles = Directory.GetFiles(path, "globalgamemanagers", SearchOption.AllDirectories);
-                if (globalGameManagersFiles.Length > 0)
+                string globalGameManagers = null, dataUnity3d = null;
+                var bundles = new List<string>();
+                var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, MaxRecursionDepth = 8 };
+                foreach (var file in Directory.EnumerateFiles(root, "*", options))
                 {
-                    Logger.Verbose($"找到 globalgamemanagers 于 {globalGameManagersFiles[0]}，尝试提取版本");
-                    detectedFolderVersion = TryExtractVersionFromFile(globalGameManagersFiles[0]);
-                    if (!string.IsNullOrEmpty(detectedFolderVersion))
+                    var name = Path.GetFileName(file);
+                    if (globalGameManagers == null && name.Equals("globalgamemanagers", StringComparison.OrdinalIgnoreCase))
                     {
-                        Logger.Info($"从 globalgamemanagers 检测到 Unity 版本：{detectedFolderVersion}");
-                        return;
+                        globalGameManagers = file;
+                        break;
+                    }
+                    if (dataUnity3d == null && name.Equals("data.unity3d", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dataUnity3d = file;
+                    }
+                    else if (bundles.Count < 5 && (name.EndsWith(".bundle", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".unity3d", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        bundles.Add(file);
+
                     }
                 }
 
-                // Look for data.unity3d bundle (common in WebGL/mobile builds)
-                var dataUnity3dFiles = Directory.GetFiles(path, "data.unity3d", SearchOption.AllDirectories);
-                if (dataUnity3dFiles.Length > 0)
+                var version = TryVersionFrom(globalGameManagers, dataUnity3d);
+                if (version == null)
                 {
-                    Logger.Verbose($"找到 data.unity3d 于 {dataUnity3dFiles[0]}，尝试提取版本");
-                    detectedFolderVersion = TryExtractVersionFromBundle(dataUnity3dFiles[0]);
-                    if (!string.IsNullOrEmpty(detectedFolderVersion))
+                    foreach (var bundle in bundles)
                     {
-                        Logger.Info($"从 data.unity3d 检测到 Unity 版本：{detectedFolderVersion}");
-                        return;
+                        version = TryExtractVersionFromBundle(bundle);
+                        if (version != null)
+                        {
+                            break;
+                        }
+
                     }
                 }
 
-                // Try any .unity3d bundle files
-                var bundleFiles = Directory.GetFiles(path, "*.unity3d", SearchOption.TopDirectoryOnly);
-                foreach (var bundleFile in bundleFiles.Take(3)) // Check first 3 bundles
+                // The player's data folder above the bundles (StreamingAssets lives inside it)
+                var parent = Directory.GetParent(root);
+                for (var level = 0; version == null && parent != null && level < 4; level++, parent = parent.Parent)
                 {
-                    Logger.Verbose($"检查 Bundle {bundleFile} 的 Unity 版本");
-                    detectedFolderVersion = TryExtractVersionFromBundle(bundleFile);
-                    if (!string.IsNullOrEmpty(detectedFolderVersion))
+                    var candidates = new List<string> { parent.FullName };
+                    candidates.AddRange(Directory.EnumerateDirectories(parent.FullName, "*_Data", new EnumerationOptions { IgnoreInaccessible = true }));
+                    foreach (var dir in candidates)
                     {
-                        Logger.Info($"{Locale.T("Detected Unity version from ")}{Path.GetFileName(bundleFile)}：{detectedFolderVersion}");
-                        return;
+                        version = TryVersionFrom(Path.Combine(dir, "globalgamemanagers"), Path.Combine(dir, "data.unity3d"));
+                        if (version != null)
+                        {
+                            break;
+                        }
+
                     }
                 }
 
-                // Try .bundle files (common in Addressables/modern Unity games)
-                var dotBundleFiles = Directory.GetFiles(path, "*.bundle", SearchOption.AllDirectories);
-                foreach (var bundleFile in dotBundleFiles.Take(5)) // Check first 5 bundles
+                if (version != null)
                 {
-                    Logger.Verbose($"检查 .bundle 文件 {bundleFile} 的 Unity 版本");
-                    detectedFolderVersion = TryExtractVersionFromBundle(bundleFile);
-                    if (!string.IsNullOrEmpty(detectedFolderVersion))
-                    {
-                        Logger.Info($"{Locale.T("Detected Unity version from ")}{Path.GetFileName(bundleFile)}：{detectedFolderVersion}");
-                        return;
-                    }
+                    Logger.Info($"Found Unity version {version} for files under {root}");
+
                 }
+                return version ?? "";
             }
             catch (Exception e)
             {
-                Logger.Verbose($"检测文件夹中的 Unity 版本时出错：{e.Message}");
+                Logger.Verbose($"Error looking for the Unity version near {root}: {e.Message}");
+                return "";
+
             }
+        }
+
+        private string TryVersionFrom(string globalGameManagers, string dataUnity3d)
+        {
+            string version = null;
+            if (globalGameManagers != null && File.Exists(globalGameManagers))
+            {
+                version = TryExtractVersionFromFile(globalGameManagers);
+            }
+            if (version == null && dataUnity3d != null && File.Exists(dataUnity3d))
+            {
+                version = TryExtractVersionFromBundle(dataUnity3d);
+            }
+            return version;
         }
 
         private string TryExtractVersionFromFile(string filePath)
@@ -249,7 +477,7 @@ namespace AssetStudio
                     if (reader.FileType == FileType.AssetsFile)
                     {
                         var tempFile = new SerializedFile(reader, this);
-                        if (!tempFile.IsVersionStripped)
+                        if (!tempFile.IsVersionStripped && IsUsableUnityVersion(tempFile.unityVersion))
                         {
                             return tempFile.unityVersion;
                         }
@@ -271,10 +499,25 @@ namespace AssetStudio
                 {
                     if (reader.FileType == FileType.BundleFile)
                     {
-                        var bundleFile = new BundleFile(reader, Game);
-                        if (!string.IsNullOrEmpty(bundleFile.m_Header.unityRevision))
+                        string revision;
+                        if (Game == null || !(Game.Type.IsBH3Group() || Game.Type.IsBH3PrePre()))
                         {
-                            return bundleFile.m_Header.unityRevision;
+                            // Only the header is needed: a BundleFile would decompress every block,
+                            // and data.unity3d can hold the whole game.
+                            reader.Position = 0;
+                            reader.ReadStringToNull(20); // signature
+                            reader.ReadUInt32();         // format version
+                            reader.ReadStringToNull(20); // "5.x.x"
+                            revision = reader.ReadStringToNull(64);
+                        }
+                        else
+                        {
+                            // These games encrypt the header
+                            revision = new BundleFile(reader, Game).m_Header.unityRevision;
+                        }
+                        if (IsUsableUnityVersion(revision))
+                        {
+                            return revision;
                         }
                     }
                 }
@@ -293,12 +536,13 @@ namespace AssetStudio
             LoadFile(reader);
         }
 
-        private void LoadFile(FileReader reader)
+        // fromZip: the file is an entry of a zip, so it has no folder on disk to look for its externals in
+        private void LoadFile(FileReader reader, bool fromZip = false)
         {
             switch (reader.FileType)
             {
                 case FileType.AssetsFile:
-                    LoadAssetsFile(reader);
+                    LoadAssetsFile(reader, fromZip);
                     break;
                 case FileType.BundleFile:
                     LoadBundleFile(reader);
@@ -307,10 +551,10 @@ namespace AssetStudio
                     LoadWebFile(reader);
                     break;
                 case FileType.GZipFile:
-                    LoadFile(DecompressGZip(reader));
+                    LoadFile(DecompressGZip(reader), fromZip);
                     break;
                 case FileType.BrotliFile:
-                    LoadFile(DecompressBrotli(reader));
+                    LoadFile(DecompressBrotli(reader), fromZip);
                     break;
                 case FileType.ZipFile:
                     LoadZipFile(reader);
@@ -324,22 +568,18 @@ namespace AssetStudio
                 case FileType.MhyFile:
                     LoadMhyFile(reader);
                     break;
+                default:
+                    // Not a file we load (.resS and other resources are opened by name later):
+                    // close it now instead of holding the handle until the GC finds it
+                    reader.Dispose();
+                    break;
             }
         }
 
-        private void LoadAssetsFile(FileReader reader)
+        private void LoadAssetsFile(FileReader reader, bool fromZip = false)
         {
-            // Skip loading standalone CAB files from _unpacked folders
-            // These are cached extracts from bundles with stripped/incompatible structure
-            // The bundle version will be loaded anyway and has the correct structure
-            if (reader.FullPath.Contains("_unpacked") && reader.FileName.StartsWith("CAB-"))
-            {
-                Logger.Verbose($"跳过已解包的 CAB 文件 {reader.FullPath}（将改从 Bundle 加载）");
-                reader.Dispose();
-                return;
-            }
+            Logger.Info($"Loading {reader.FullPath}");
 
-            Logger.Info($"{Locale.T("Loading ")}{reader.FullPath}");
             try
             {
                 var assetsFile = new SerializedFile(reader, this);
@@ -347,36 +587,19 @@ namespace AssetStudio
 
                 lock (assetsFileListLock)
                 {
-                    // Check if this file already exists in the list
-                    var existingIndex = assetsFileList.FindIndex(f => f.fileName.Equals(reader.FileName, StringComparison.OrdinalIgnoreCase));
-                    if (existingIndex >= 0)
+                    if (!AddOrReplaceAssetsFile(assetsFile, reader.FullPath))
                     {
-                        var existing = assetsFileList[existingIndex];
-                        if (existing.IsFromBundle && !assetsFile.IsFromBundle)
-                        {
-                            Logger.Info($"{Locale.T("Skipping standalone version of ")}{reader.FileName} (已拥有 Bundle 版本)");
-                            reader.Dispose();
-                            return;
-                        }
-                        else if (!existing.IsFromBundle && assetsFile.IsFromBundle)
-                        {
-                            Logger.Info($"{Locale.T("Replacing standalone version of ")}{reader.FileName} 为 Bundle 版本");
-                            assetsFileList[existingIndex] = assetsFile;
-                            existing.reader?.Dispose();
-                        }
-                        else
-                        {
-                            Logger.Info($"{Locale.T("Skipping ")}{reader.FullPath} (已拥有 {(existing.IsFromBundle ? "bundle" : "standalone")} 版本)");
-                            reader.Dispose();
-                            return;
-                        }
+                        reader.Dispose();
+                        return; // Don't process externals for a skipped duplicate
+
                     }
-                    else
-                    {
-                        // First time seeing this file - add to list
-                        assetsFileListHash.TryAdd(reader.FileName, 0);
-                        assetsFileList.Add(assetsFile);
-                    }
+                }
+
+                // An entry's path is inside the zip, a folder that does not exist: searching it threw, and the catch
+                // below closed the reader of a file already in the list. Other entries load with the zip itself.
+                if (fromZip)
+                {
+                    return;
                 }
 
                 foreach (var sharedFile in assetsFile.m_Externals)
@@ -392,7 +615,12 @@ namespace AssetStudio
                         {
                             if (!File.Exists(sharedFilePath))
                             {
-                                var findFiles = Directory.GetFiles(Path.GetDirectoryName(reader.FullPath), sharedFileName, SearchOption.AllDirectories);
+                                var searchOptions = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0, MatchType = MatchType.Win32 };
+                                // Prefer a real file over a loose copy inside an unpacked bundle folder
+                                var findFiles = Directory.GetFiles(Path.GetDirectoryName(reader.FullPath), sharedFileName, searchOptions)
+                                    .OrderBy(f => IsInsideUnpackedBundleFolder(f) ? 1 : 0)
+                                    .ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
+                                    .ToArray();
                                 if (findFiles.Length > 0)
                                 {
                                     Logger.Verbose($"找到 {findFiles.Length} 个匹配文件，选择第一个 {findFiles[0]} !!");
@@ -403,6 +631,7 @@ namespace AssetStudio
                             {
                                 lock (importFilesLock)
                                 {
+                                    RecordImportOrder(sharedFilePath);
                                     importFiles.Add(sharedFilePath);
                                 }
                             }
@@ -440,33 +669,8 @@ namespace AssetStudio
 
                 lock (assetsFileListLock)
                 {
+                    AddOrReplaceAssetsFile(assetsFile, originalPath);
 
-                    // Check if this file already exists in the list
-                    var existingIndex = assetsFileList.FindIndex(f => f.fileName.Equals(reader.FileName, StringComparison.OrdinalIgnoreCase));
-
-                    if (existingIndex >= 0)
-                    {
-                        var existing = assetsFileList[existingIndex];
-                        // Replace standalone version with bundle version
-                        // Bundle versions have correct object data while standalone CAB files may be stripped/incomplete
-                        if (!existing.IsFromBundle && assetsFile.IsFromBundle)
-                        {
-                            Logger.Info($"{Locale.T("Replacing standalone version of ")}{reader.FileName} 为 Bundle 版本");
-                            assetsFileList[existingIndex] = assetsFile;
-                            existing.reader?.Dispose();
-                        }
-                        else
-                        {
-                            Logger.Info($"{Locale.T("Skipping ")}{originalPath} ({reader.FileName}) - 已拥有 {(existing.IsFromBundle ? "bundle" : "standalone")} 版本");
-                            return; // Don't add duplicate
-                        }
-                    }
-                    else
-                    {
-                        // First time seeing this file
-                        assetsFileListHash.TryAdd(reader.FileName, 0);
-                        assetsFileList.Add(assetsFile);
-                    }
                 }
             }
             catch (Exception e)
@@ -486,7 +690,10 @@ namespace AssetStudio
             {
                 var bundleFile = new BundleFile(reader, Game);
 
-                if (!string.IsNullOrEmpty(bundleFile.m_Header.unityRevision))
+                // Priority 2: Extract Unity version from bundle header if available (thread-safe).
+                // Stripped builds write "0.0.0" here: that is not a version.
+                if (IsUsableUnityVersion(bundleFile.m_Header.unityRevision))
+
                 {
                     lock (versionDetectionLock)
                     {
@@ -577,18 +784,23 @@ namespace AssetStudio
             {
                 using (ZipArchive archive = new ZipArchive(reader.BaseStream, ZipArchiveMode.Read))
                 {
-                    List<string> splitFiles = new List<string>();
-                    Logger.Verbose("注册所有文件后再解析资源，以便找到外部引用和分包文件");
+                    // Base paths stay in the zip's own form, with '/': built with Path.Combine they got '\' and
+                    // GetEntry found no part of a split file in a folder (ported from AssetStudioMod 3481960)
+                    var splitFiles = new List<string>();
+                    Logger.Verbose("Register all files before parsing the assets so that the external references can be found and find split files");
+
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
-                        if (entry.Name.Contains(".split"))
+                        if (IsZipFolder(entry))
                         {
-                            string baseName = Path.GetFileNameWithoutExtension(entry.Name);
-                            string basePath = Path.Combine(Path.GetDirectoryName(entry.FullName), baseName);
+                            continue;
+                        }
+                        if (TryGetSplitBase(entry.FullName, out var basePath))
+                        {
                             if (!splitFiles.Contains(basePath))
                             {
                                 splitFiles.Add(basePath);
-                                importFilesHash.TryAdd(baseName, 0);
+                                importFilesHash.TryAdd(Path.GetFileName(basePath), 0);
                             }
                         }
                         else
@@ -597,17 +809,16 @@ namespace AssetStudio
                         }
                     }
 
-                    Logger.Verbose("合并分包文件并加载结果");
-                    foreach (string basePath in splitFiles)
+                    Logger.Verbose("Merge split files and load the result");
+                    foreach (var basePath in splitFiles)
+
                     {
                         try
                         {
-                            Stream splitStream = new MemoryStream();
-                            int i = 0;
-                            while (true)
+                            var splitStream = new MemoryStream();
+                            for (var i = 0; ; i++)
                             {
-                                string path = $"{basePath}.split{i++}";
-                                ZipArchiveEntry entry = archive.GetEntry(path);
+                                var entry = archive.GetEntry($"{basePath}.split{i}");
                                 if (entry == null)
                                     break;
                                 using (Stream entryStream = entry.Open())
@@ -615,10 +826,10 @@ namespace AssetStudio
                                     entryStream.CopyTo(splitStream);
                                 }
                             }
-                            splitStream.Seek(0, SeekOrigin.Begin);
-                            FileReader entryReader = new FileReader(basePath, splitStream);
+                            splitStream.Position = 0;
+                            var entryReader = new FileReader(ZipEntryPath(reader, basePath), splitStream);
                             entryReader = entryReader.PreProcessing(Game);
-                            LoadFile(entryReader);
+                            LoadZipEntry(entryReader, Path.GetFileName(basePath));
                         }
                         catch (Exception e)
                         {
@@ -630,26 +841,26 @@ namespace AssetStudio
                     Logger.Verbose($"找到 {archive.Entries.Count} 个条目");
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
+                        // The parts of a split file were loaded joined, above
+                        if (IsZipFolder(entry) || TryGetSplitBase(entry.FullName, out _))
+                        {
+                            continue;
+                        }
                         try
                         {
-                            string dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), reader.FileName, entry.FullName);
-                            Logger.Verbose("创建新流以存储压缩流并保存数据供后续提取");
-                            Stream streamReader = new MemoryStream();
+                            Logger.Verbose("Create a new stream to store the deflated stream in and keep the data for later extraction");
+                            var streamReader = new MemoryStream();
+
                             using (Stream entryStream = entry.Open())
                             {
                                 entryStream.CopyTo(streamReader);
                             }
                             streamReader.Position = 0;
 
-                            FileReader entryReader = new FileReader(dummyPath, streamReader);
+                            var entryReader = new FileReader(ZipEntryPath(reader, entry.FullName), streamReader);
                             entryReader = entryReader.PreProcessing(Game);
-                            LoadFile(entryReader);
-                            if (entryReader.FileType == FileType.ResourceFile)
-                            {
-                                entryReader.Position = 0;
-                                Logger.Verbose("缓存资源文件");
-                                resourceFileReaders.TryAdd(entry.Name, entryReader);
-                            }
+                            LoadZipEntry(entryReader, entry.Name);
+
                         }
                         catch (Exception e)
                         {
@@ -667,6 +878,40 @@ namespace AssetStudio
                 reader.Dispose();
             }
         }
+
+        // A resource file (.resS, .resource) in a zip has no file on disk to open later: its reader stays open for
+        // the textures, sounds and videos that read from it. LoadFile closes resource files, and that happened before
+        // they were cached, so every resource in a zip was lost (ported from AssetStudioMod 3481960).
+        private void LoadZipEntry(FileReader entryReader, string name)
+        {
+            if (entryReader.FileType == FileType.ResourceFile)
+            {
+                Logger.Verbose("Caching resource file");
+                entryReader.Position = 0;
+                if (!resourceFileReaders.TryAdd(name, entryReader))
+                {
+                    entryReader.Dispose();
+                }
+                return;
+            }
+            LoadFile(entryReader, fromZip: true);
+        }
+
+        // Where a zip entry seems to be: inside a folder named like the zip, next to it
+        private static string ZipEntryPath(FileReader zipReader, string entryPath) =>
+            Path.Combine(Path.GetDirectoryName(zipReader.FullPath), zipReader.FileName, entryPath);
+
+        private static bool IsZipFolder(ZipArchiveEntry entry) => string.IsNullOrEmpty(entry.Name);
+
+        // "path/name.split0" -> "path/name"
+        internal static bool TryGetSplitBase(string entryPath, out string basePath)
+        {
+            var match = splitPartRegex.Match(entryPath);
+            basePath = match.Success ? match.Groups[1].Value : null;
+            return match.Success;
+        }
+
+        private static readonly Regex splitPartRegex = new Regex(@"^(.+)\.split\d+$", RegexOptions.CultureInvariant);
         private void LoadBlockFile(FileReader reader)
         {
             Logger.Info(Locale.T("Loading ") + reader.FullPath);
@@ -836,6 +1081,11 @@ namespace AssetStudio
                 string version;
                 lock (versionDetectionLock)
                 {
+                    // Nothing seen while loading so far: look near the loaded files once
+                    if (string.IsNullOrEmpty(detectedFolderVersion))
+                    {
+                        detectedFolderVersion = FindUnityVersionNearLoad();
+                    }
                     version = detectedFolderVersion;
                 }
 
@@ -889,7 +1139,9 @@ namespace AssetStudio
                     }
                 }
 
-                throw new Exception(Locale.T("The Unity version has been stripped, please set the version in the options"));
+                throw new Exception("The Unity version has been stripped from this file and none was found near it (globalgamemanagers, data.unity3d). " +
+                    "Set it with --unity_version (CLI) or Options > Specify Unity version (GUI); the game's UnityPlayer.dll / libunity.so file version is the one to use.");
+
             }
             if (!string.IsNullOrEmpty(SpecifyUnityVersion))
             {
@@ -913,12 +1165,20 @@ namespace AssetStudio
                 resourceFileReader.Value.Close();
             }
             resourceFileReaders.Clear();
+            sharedSubTrees.Clear();
 
             assetsFileIndexCache.Clear();
 
             // Reset parallel loading state
             versionPrompted = false;
             detectedFolderVersion = null;
+            // folderVersionCache stays: the same folders keep the same version
+            importOrder.Clear();
+            nextImportOrder = 0;
+            lock (assetsFileListLock)
+            {
+                assetsFileIndexByName.Clear();
+            }
 
             tokenSource.Dispose();
             tokenSource = new CancellationTokenSource();
@@ -963,7 +1223,7 @@ namespace AssetStudio
                             ClassIDType.Material when ClassIDType.Material.CanParse() => new Material(objectReader),
                             ClassIDType.Mesh when ClassIDType.Mesh.CanParse() => new Mesh(objectReader),
                             ClassIDType.MeshFilter when ClassIDType.MeshFilter.CanParse() => new MeshFilter(objectReader),
-                            ClassIDType.MeshRenderer when ClassIDType.MeshRenderer.CanParse() => new MeshRenderer(objectReader),
+                            ClassIDType.MeshRenderer when ClassIDType.MeshRenderer.CanParse() => MeshRenderer.Read(objectReader),
                             ClassIDType.MiHoYoBinData when ClassIDType.MiHoYoBinData.CanParse() => new MiHoYoBinData(objectReader),
                             ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanParse() => new MonoBehaviour(objectReader),
                             ClassIDType.MonoScript when ClassIDType.MonoScript.CanParse() => new MonoScript(objectReader),
@@ -971,11 +1231,12 @@ namespace AssetStudio
                             ClassIDType.PlayerSettings when ClassIDType.PlayerSettings.CanParse() => new PlayerSettings(objectReader),
                             ClassIDType.RectTransform when ClassIDType.RectTransform.CanParse() => new RectTransform(objectReader),
                             ClassIDType.Shader when ClassIDType.Shader.CanParse() => new Shader(objectReader),
-                            ClassIDType.SkinnedMeshRenderer when ClassIDType.SkinnedMeshRenderer.CanParse() => new SkinnedMeshRenderer(objectReader),
+                            ClassIDType.SkinnedMeshRenderer when ClassIDType.SkinnedMeshRenderer.CanParse() => SkinnedMeshRenderer.Read(objectReader),
                             ClassIDType.Sprite when ClassIDType.Sprite.CanParse() => new Sprite(objectReader),
                             ClassIDType.SpriteAtlas when ClassIDType.SpriteAtlas.CanParse() => new SpriteAtlas(objectReader),
                             ClassIDType.TextAsset when ClassIDType.TextAsset.CanParse() => new TextAsset(objectReader),
                             ClassIDType.Texture2D when ClassIDType.Texture2D.CanParse() => new Texture2D(objectReader),
+                            ClassIDType.Texture2DArray when ClassIDType.Texture2DArray.CanParse() => new Texture2DArray(objectReader),
                             ClassIDType.Transform when ClassIDType.Transform.CanParse() => new Transform(objectReader),
                             ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse() => new VideoClip(objectReader),
                             ClassIDType.ResourceManager when ClassIDType.ResourceManager.CanParse() => new ResourceManager(objectReader),
@@ -1052,31 +1313,46 @@ namespace AssetStudio
                     }
                     else if (obj is SpriteAtlas m_SpriteAtlas)
                     {
-                        if (m_SpriteAtlas.m_RenderDataMap.Count > 0)
-                        {
-                            Logger.Verbose($"文件 {m_SpriteAtlas.assetsFile.fileName} 中的 SpriteAtlas (PathID {m_SpriteAtlas.m_PathID}) 有 {m_SpriteAtlas.m_PackedSprites.Count} 个打包精灵，正在获取...");
-                            foreach (var m_PackedSprite in m_SpriteAtlas.m_PackedSprites)
-                            {
-                                if (m_PackedSprite.TryGet(out var m_Sprite))
-                                {
-                                    if (m_Sprite.m_SpriteAtlas.IsNull)
-                                    {
-                                        Logger.Verbose($"已获取 Sprite (PathID {m_Sprite.m_PathID})，文件 {m_Sprite.assetsFile.fileName}，分配到父 SpriteAtlas...");
-                                        m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
-                                    }
-                                    else
-                                    {
-                                        m_Sprite.m_SpriteAtlas.TryGet(out var m_SpriteAtlaOld);
-                                        if (m_SpriteAtlaOld.m_IsVariant)
-                                        {
-                                            Logger.Verbose($"已获取 Sprite (PathID {m_Sprite.m_PathID})，文件 {m_Sprite.assetsFile.fileName}，为原始 SpriteAtlas 的变体，释放变体并分配到父 SpriteAtlas...");
-                                            m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        LinkPackedSprites(m_SpriteAtlas);
+
                     }
+                }
+            }
+        }
+
+        // Points each sprite the atlas packs at the atlas, when the sprite names none, a variant, or an atlas that is
+        // not loaded. A missing atlas used to throw here and end the whole load (ported from AssetStudioMod 45bf925 and
+        // d52f192): the atlas that packs the sprite holds its render data, so it is the one to use.
+        internal static void LinkPackedSprites(SpriteAtlas m_SpriteAtlas)
+        {
+            if (m_SpriteAtlas.m_RenderDataMap.Count == 0)
+            {
+                return;
+            }
+            Logger.Verbose($"SpriteAtlas with {m_SpriteAtlas.m_PathID} in file {m_SpriteAtlas.assetsFile.fileName} has {m_SpriteAtlas.m_PackedSprites.Count} packed sprites, Attempting to fetch them...");
+            foreach (var m_PackedSprite in m_SpriteAtlas.m_PackedSprites)
+            {
+                if (!m_PackedSprite.TryGet(out var m_Sprite))
+                {
+                    continue;
+                }
+                if (m_Sprite.m_SpriteAtlas.IsNull)
+                {
+                    Logger.Verbose($"Fetched Sprite with {m_Sprite.m_PathID} in file {m_Sprite.assetsFile.fileName}, assigning to parent SpriteAtlas...");
+                    m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
+                }
+                else if (m_Sprite.m_SpriteAtlas.TryGet(out var m_SpriteAtlasOld))
+                {
+                    if (m_SpriteAtlasOld.m_IsVariant)
+                    {
+                        Logger.Verbose($"Fetched Sprite with {m_Sprite.m_PathID} in file {m_Sprite.assetsFile.fileName} has a variant of the original SpriteAtlas, assigning it to the parent SpriteAtlas instead...");
+                        m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
+                    }
+                }
+                else
+                {
+                    Logger.Debug($"Sprite \"{m_Sprite.m_Name}\": its SpriteAtlas (PathID {m_Sprite.m_SpriteAtlas.m_PathID}) is not loaded, using the atlas that packs it (PathID {m_SpriteAtlas.m_PathID})");
+                    m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
                 }
             }
         }

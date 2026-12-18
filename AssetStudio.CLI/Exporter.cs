@@ -17,14 +17,14 @@ namespace AssetStudio.CLI
                 var type = imageFormat;
                 if (!TryExportFile(exportPath, item, "." + type.ToString().ToLower(), out var exportFullPath))
                     return false;
-                var image = m_Texture2D.ConvertToImage(true);
+                var image = m_Texture2D.ConvertToImage(true, Studio.UnpackNormalMaps);
                 if (image == null)
                     return false;
                 using (image)
                 {
-                    using (var file = File.OpenWrite(exportFullPath))
+                    using (var file = File.Create(exportFullPath))
                     {
-                        image.WriteToStream(file, type);
+                        image.WriteToStream(file, type, Studio.DropAlpha);
                     }
                     return true;
                 }
@@ -38,6 +38,41 @@ namespace AssetStudio.CLI
             }
         }
 
+        // Each slice on its own, named <name>_<index> from 0 (ExportPaths.SliceFileName) and decoded as a Texture2D
+        // of the array's size and format would be; with textures not converted, each slice's raw bytes as .tex
+        public static bool ExportTexture2DArray(AssetItem item, string exportPath, ImageFormat imageFormat = ImageFormat.Png)
+        {
+            var m_Texture2DArray = (Texture2DArray)item.Asset;
+            var convert = Properties.Settings.Default.convertTexture;
+            if (convert && !m_Texture2DArray.m_Format.TryGetTextureFormat(out _))
+            {
+                Logger.Warning($"Texture2DArray \"{item.Text}\": its format {m_Texture2DArray.m_Format} can't be decoded");
+                return false;
+            }
+            var extension = convert ? "." + imageFormat.ToString().ToLower() : ".tex";
+            var exported = 0;
+            for (var i = 0; i < m_Texture2DArray.m_Depth; i++)
+            {
+                if (!TryExportSlice(exportPath, item, i, extension, out var exportFullPath))
+                    continue;
+                if (convert)
+                {
+                    using var image = m_Texture2DArray.ConvertSliceToImage(i, true);
+                    if (image == null)
+                        continue;
+                    using var file = File.Create(exportFullPath);
+                    image.WriteToStream(file, imageFormat, Studio.DropAlpha);
+                }
+                else
+                {
+                    var sliceSize = m_Texture2DArray.SliceSize;
+                    File.WriteAllBytes(exportFullPath, m_Texture2DArray.image_data.Slice((long)i * sliceSize, sliceSize).GetData());
+                }
+                exported++;
+            }
+            return exported > 0;
+        }
+
         public static bool ExportAudioClip(AssetItem item, string exportPath)
         {
             var m_AudioClip = (AudioClip)item.Asset;
@@ -45,21 +80,24 @@ namespace AssetStudio.CLI
             if (m_AudioData == null || m_AudioData.Length == 0)
                 return false;
             var converter = new AudioClipConverter(m_AudioClip);
+            string exportFullPath;
             if (Properties.Settings.Default.convertAudio && converter.IsSupport)
             {
-                if (!TryExportFile(exportPath, item, ".wav", out var exportFullPath))
+                if (!TryExportFile(exportPath, item, ".wav", out exportFullPath))
                     return false;
-                var buffer = converter.ConvertToWav();
-                if (buffer == null)
-                    return false;
-                File.WriteAllBytes(exportFullPath, buffer);
+                var buffer = converter.ConvertToWav(m_AudioData, out var error);
+                if (buffer != null)
+                {
+                    File.WriteAllBytes(exportFullPath, buffer);
+                    return true;
+                }
+                // FMOD cannot decode every format it is given (XMA on a PC, a damaged clip): the clip's own data
+                // is written instead, as with conversion off, where nothing was written before
+                Logger.Warning($"AudioClip \"{item.Text}\" could not be converted to WAV ({error}): exported as {converter.GetExtensionName()} instead");
             }
-            else
-            {
-                if (!TryExportFile(exportPath, item, converter.GetExtensionName(), out var exportFullPath))
-                    return false;
-                File.WriteAllBytes(exportFullPath, m_AudioData);
-            }
+            if (!TryExportFile(exportPath, item, converter.GetExtensionName(), out exportFullPath))
+                return false;
+            File.WriteAllBytes(exportFullPath, m_AudioData);
             return true;
         }
 
@@ -76,14 +114,7 @@ namespace AssetStudio.CLI
         public static bool ExportTextAsset(AssetItem item, string exportPath)
         {
             var m_TextAsset = (TextAsset)(item.Asset);
-            var extension = ".txt";
-            if (Properties.Settings.Default.restoreExtensionName)
-            {
-                if (!string.IsNullOrEmpty(item.Container))
-                {
-                    extension = Path.GetExtension(item.Container);
-                }
-            }
+            var extension = ExportPaths.TextAssetExtension(item.Text, item.Container, Properties.Settings.Default.restoreExtensionName);
             if (!TryExportFile(exportPath, item, extension, out var exportFullPath))
                 return false;
             File.WriteAllBytes(exportFullPath, m_TextAsset.m_Script);
@@ -263,6 +294,8 @@ namespace AssetStudio.CLI
         public static bool ExportMovieTexture(AssetItem item, string exportPath)
         {
             var m_MovieTexture = (MovieTexture)item.Asset;
+            if (m_MovieTexture.m_MovieData == null) // a placeholder from Unity 2019.3 on holds no movie
+                return false;
             if (!TryExportFile(exportPath, item, ".ogv", out var exportFullPath))
                 return false;
             File.WriteAllBytes(exportFullPath, m_MovieTexture.m_MovieData);
@@ -274,14 +307,14 @@ namespace AssetStudio.CLI
             var type = imageFormat;
             if (!TryExportFile(exportPath, item, "." + type.ToString().ToLower(), out var exportFullPath))
                 return false;
-            var image = ((Sprite)item.Asset).GetImage();
+            var image = ((Sprite)item.Asset).GetImage(Studio.SpriteAlphaMask, Studio.KeepSpriteSize);
             if (image != null)
             {
                 using (image)
                 {
-                    using (var file = File.OpenWrite(exportFullPath))
+                    using (var file = File.Create(exportFullPath))
                     {
-                        image.WriteToStream(file, type);
+                        image.WriteToStream(file, type, Studio.DropAlpha);
                     }
                     return true;
                 }
@@ -294,52 +327,61 @@ namespace AssetStudio.CLI
             if (!TryExportFile(exportPath, item, ".dat", out var exportFullPath))
                 return false;
             File.WriteAllBytes(exportFullPath, item.Asset.GetRawData());
+            if (Studio.RawResourceData)
+            {
+                WriteRawResourceData(item, exportFullPath);
+            }
+            // --raw_byte_array: a MonoBehaviour's leading byte[] as name.bytes; its .dat stays whole
+            if (Studio.RawByteArray && item.Asset is MonoBehaviour m_MonoBehaviour)
+            {
+                RawExport.WriteLeadingByteArray(m_MonoBehaviour, exportFullPath);
+            }
             return true;
         }
 
+        // --raw_resource_data: the bytes a Texture2D, AudioClip or VideoClip keeps in a .resS or .resource file,
+        // next to its .dat. The .dat is written either way: a resource file that cannot be read is a warning.
+        private static void WriteRawResourceData(AssetItem item, string rawPath)
+        {
+            try
+            {
+                RawExport.WriteResourceData(item.Asset, rawPath);
+            }
+            catch (System.Exception e) when (e is IOException || e is System.UnauthorizedAccessException)
+            {
+                Logger.Warning($"{item.TypeString} \"{item.Text}\": its resource data was not written: {e.Message}");
+            }
+        }
+
+        // Reserves the output path (exports run in parallel): see ExportPaths. The name follows --filename_format;
+        // a file without an extension is still reserved as a file.
         private static bool TryExportFile(string dir, AssetItem item, string extension, out string fullPath)
         {
-            var fileName = FixFileName(item.Text);
-            fullPath = Path.Combine(dir, $"{fileName}{extension}");
-            if (!File.Exists(fullPath))
+            var name = ExportPaths.FileName(item.Text, item.m_PathID, Studio.FileNameFormat, extension);
+            if (!ExportPaths.TryReserve(dir, name, extension, Studio.AllowDuplicates, Studio.OverwriteExisting, false, out fullPath))
             {
-                Directory.CreateDirectory(dir);
-                return true;
+                return false;
             }
-            if (Properties.Settings.Default.allowDuplicates)
+            Directory.CreateDirectory(dir);
+            return true;
+        }
+
+        // TryExportFile for one slice of a texture array
+        private static bool TryExportSlice(string dir, AssetItem item, int index, string extension, out string fullPath)
+        {
+            var name = ExportPaths.SliceFileName(item.Text, item.m_PathID, Studio.FileNameFormat, index, extension);
+            if (!ExportPaths.TryReserve(dir, name, extension, Studio.AllowDuplicates, Studio.OverwriteExisting, false, out fullPath))
             {
-                for (int i = 0; ; i++)
-                {
-                    fullPath = Path.Combine(dir, $"{fileName} ({i}){extension}");
-                    if (!File.Exists(fullPath))
-                    {
-                        return true;
-                    }
-                }
+                return false;
             }
-            return false;
+            Directory.CreateDirectory(dir);
+            return true;
         }
 
         private static bool TryExportFolder(string dir, AssetItem item, out string fullPath)
         {
-            var fileName = FixFileName(item.Text);
-            fullPath = Path.Combine(dir, fileName);
-            if (!Directory.Exists(fullPath))
-            {
-                return true;
-            }
-            if (Properties.Settings.Default.allowDuplicates)
-            {
-                for (int i = 0; ; i++)
-                {
-                    fullPath = Path.Combine(dir, $"{fileName} ({i})");
-                    if (!Directory.Exists(fullPath))
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
+            var name = ExportPaths.FileName(item.Text, item.m_PathID, Studio.FileNameFormat);
+            return ExportPaths.TryReserve(dir, name, "", Studio.AllowDuplicates, Studio.OverwriteExisting, true, out fullPath);
         }
 
         public static bool ExportAnimationClip(AssetItem item, string exportPath)
@@ -356,7 +398,9 @@ namespace AssetStudio.CLI
 
         public static bool ExportAnimator(AssetItem item, string exportPath, List<AssetItem> animationList = null)
         {
-            if (!TryExportFolder(exportPath, item, out var exportFullPath))
+            // The CLI writes name.fbx next to the others: check that file, not a folder called name
+            // (same-named Animators used to overwrite each other)
+            if (!TryExportFile(exportPath, item, ".fbx", out var exportFullPath))
                 return false;
 
             var m_Animator = (Animator)item.Asset;
@@ -366,6 +410,7 @@ namespace AssetStudio.CLI
                 game = Studio.Game,
                 collectAnimations = Properties.Settings.Default.collectAnimations,
                 exportMaterials = Properties.Settings.Default.exportMaterials,
+                exportAnimations = Properties.Settings.Default.exportAnimations,
                 materials = new HashSet<Material>(),
                 uvs = JsonConvert.DeserializeObject<Dictionary<string, (bool, int)>>(Properties.Settings.Default.uvs),
                 texs = JsonConvert.DeserializeObject<Dictionary<string, int>>(Properties.Settings.Default.texs),
@@ -404,6 +449,7 @@ namespace AssetStudio.CLI
                 game = Studio.Game,
                 collectAnimations = Properties.Settings.Default.collectAnimations,
                 exportMaterials = Properties.Settings.Default.exportMaterials,
+                exportAnimations = Properties.Settings.Default.exportAnimations,
                 materials = new HashSet<Material>(),
                 uvs = JsonConvert.DeserializeObject<Dictionary<string, (bool, int)>>(Properties.Settings.Default.uvs),
                 texs = JsonConvert.DeserializeObject<Dictionary<string, int>>(Properties.Settings.Default.texs),
@@ -427,7 +473,7 @@ namespace AssetStudio.CLI
                     ExportJSONFile(matItem, materialExportPath);
                 }
             }
-            exportPath = exportPath + FixFileName(gameObject.m_Name) + ".fbx";
+            exportPath = exportPath + FixFileName(gameObject.m_Name, ".fbx") + ".fbx";
             ExportFbx(convert, exportPath);
             return true;
         }
@@ -472,6 +518,8 @@ namespace AssetStudio.CLI
                     return ExportGameObject(item, exportPath);
                 case ClassIDType.Texture2D:
                     return ExportTexture2D(item, exportPath, imageFormat);
+                case ClassIDType.Texture2DArray:
+                    return ExportTexture2DArray(item, exportPath, imageFormat);
                 case ClassIDType.AudioClip:
                     return ExportAudioClip(item, exportPath);
                 case ClassIDType.Shader:
@@ -505,6 +553,11 @@ namespace AssetStudio.CLI
 
         public static bool ExportJSONFile(AssetItem item, string exportPath)
         {
+            // The MonoBehaviour class only holds m_Name, m_Script, m_Enabled and m_GameObject: the script's own fields
+            // come from the type tree (or --dummy_dlls), which is what the Convert export writes
+            if (item.Asset is MonoBehaviour)
+                return ExportMonoBehaviour(item, exportPath);
+
             if (!TryExportFile(exportPath, item, ".json", out var exportFullPath))
                 return false;
 
@@ -515,10 +568,23 @@ namespace AssetStudio.CLI
             return true;
         }
 
-        public static string FixFileName(string str)
+        // --export_type DumpJSON: any asset's type-tree fields as JSON (DumpJson). A MonoBehaviour without a type tree
+        // takes its fields from --dummy_dlls, as the Convert export does.
+        public static bool ExportDumpJSONFile(AssetItem item, string exportPath)
         {
-            if (str.Length >= 260) return Path.GetRandomFileName();
-            return Path.GetInvalidFileNameChars().Aggregate(str, (current, c) => current.Replace(c, '_'));
+            if (item.Asset is MonoBehaviour)
+                return ExportMonoBehaviour(item, exportPath);
+            if (!TryExportFile(exportPath, item, ".json", out var exportFullPath))
+                return false;
+            File.WriteAllText(exportFullPath, DumpJson.Serialize(item.Asset));
+            return true;
+        }
+
+        // A name that, with its extension, is too long is now cut to fit, the same on every run, where a name of
+        // 260 characters or more used to get a random name: see ExportPaths.FixFileName
+        public static string FixFileName(string str, string extension = "")
+        {
+            return ExportPaths.FixFileName(str, extension);
         }
     }
 }

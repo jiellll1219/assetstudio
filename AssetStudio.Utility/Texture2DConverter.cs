@@ -1,4 +1,5 @@
-﻿using System;
+﻿using SixLabors.ImageSharp;
+using System;
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using Texture2DDecoder;
@@ -15,6 +16,10 @@ namespace AssetStudio
         private BuildTarget platform;
         private int outPutSize;
 
+        private bool switchSwizzled;
+        private int gobsPerBlock;
+        private Size blockSize;
+
         public Texture2DConverter(Texture2D m_Texture2D)
         {
             reader = m_Texture2D.image_data;
@@ -24,6 +29,59 @@ namespace AssetStudio
             version = m_Texture2D.version;
             platform = m_Texture2D.platform;
             outPutSize = m_Width * m_Height * 4;
+            if (platform == BuildTarget.Switch && m_Texture2D.m_PlatformBlob != null && m_Texture2D.m_PlatformBlob.Length >= 12)
+            {
+                SetupSwitchSwizzle(m_Texture2D);
+            }
+        }
+
+        /// <summary>
+        /// A converter for image data that is not a Texture2D's own, such as one slice of a Texture2DArray.
+        /// Switch data is decoded as it is (no deswizzle: that needs a Texture2D's platform blob).
+        /// </summary>
+        public Texture2DConverter(ResourceReader imageData, int width, int height, TextureFormat textureFormat, int[] version, BuildTarget platform)
+        {
+            reader = imageData;
+            m_Width = width;
+            m_Height = height;
+            m_TextureFormat = textureFormat;
+            this.version = version;
+            this.platform = platform;
+            outPutSize = m_Width * m_Height * 4;
+        }
+
+        private void SetupSwitchSwizzle(Texture2D m_Texture2D)
+        {
+            //the data of a Switch texture is swizzled (block linear), the third int of m_PlatformBlob is log2 of the block height in gobs
+            var gobsPerBlockLog2 = BitConverter.ToInt32(m_Texture2D.m_PlatformBlob, 8);
+            if (gobsPerBlockLog2 < 0 || gobsPerBlockLog2 > 8)
+            {
+                Logger.Warning($"Switch texture \"{m_Texture2D.m_Name}\": gobs per block 1 << {gobsPerBlockLog2} is not valid, decoding the data as is");
+                return;
+            }
+
+            var textureFormat = m_TextureFormat;
+            switch (textureFormat)
+            {
+                //in older versions of unity, rgb24 has a platformBlob which shouldn't
+                //be possible. it turns out in this case, the image is just rgba32.
+                case TextureFormat.RGB24:
+                    textureFormat = TextureFormat.RGBA32;
+                    break;
+                case TextureFormat.BGR24:
+                    textureFormat = TextureFormat.BGRA32;
+                    break;
+            }
+
+            if (!Texture2DSwitchDeswizzler.TryGetTextureFormatBlockSize(textureFormat, out blockSize))
+            {
+                Logger.Warning($"Switch texture \"{m_Texture2D.m_Name}\": format {m_TextureFormat} can't be deswizzled, decoding the data as is");
+                return;
+            }
+
+            m_TextureFormat = textureFormat;
+            gobsPerBlock = 1 << gobsPerBlockLog2;
+            switchSwizzled = true;
         }
 
         public bool DecodeTexture2D(byte[] bytes)
@@ -37,6 +95,10 @@ namespace AssetStudio
             try
             {
                 reader.GetData(buff);
+                if (switchSwizzled && !Texture2DSwitchDeswizzler.Unswizzle(buff.AsSpan(0, reader.Size), new Size(m_Width, m_Height), blockSize, gobsPerBlock))
+                {
+                    return false;
+                }
                 switch (m_TextureFormat)
                 {
                     case TextureFormat.Alpha8: //test pass
@@ -59,8 +121,7 @@ namespace AssetStudio
                         SwapBytesForXbox(buff);
                         flag = DecodeRGB565(buff, bytes);
                         break;
-                    case TextureFormat.R16: //test pass
-                    case TextureFormat.R16_Alt: //test pass
+                    case TextureFormat.R16: //test pass (also the old R16_Alt, see Texture2D.ReadTextureFormat)
                         flag = DecodeR16(buff, bytes);
                         break;
                     case TextureFormat.DXT1: //test pass
@@ -211,6 +272,30 @@ namespace AssetStudio
                         break;
                     case TextureFormat.RGBA64: //test pass
                         flag = DecodeRGBA64(buff, bytes);
+                        break;
+                    case TextureFormat.R8_SIGNED:
+                        flag = DecodeSigned(buff, bytes, 1, 1);
+                        break;
+                    case TextureFormat.RG16_SIGNED:
+                        flag = DecodeSigned(buff, bytes, 1, 2);
+                        break;
+                    case TextureFormat.RGB24_SIGNED:
+                        flag = DecodeSigned(buff, bytes, 1, 3);
+                        break;
+                    case TextureFormat.RGBA32_SIGNED:
+                        flag = DecodeSigned(buff, bytes, 1, 4);
+                        break;
+                    case TextureFormat.R16_SIGNED:
+                        flag = DecodeSigned(buff, bytes, 2, 1);
+                        break;
+                    case TextureFormat.RG32_SIGNED:
+                        flag = DecodeSigned(buff, bytes, 2, 2);
+                        break;
+                    case TextureFormat.RGB48_SIGNED:
+                        flag = DecodeSigned(buff, bytes, 2, 3);
+                        break;
+                    case TextureFormat.RGBA64_SIGNED:
+                        flag = DecodeSigned(buff, bytes, 2, 4);
                         break;
                 }
             }
@@ -688,6 +773,37 @@ namespace AssetStudio
                 buff[i + 1] = DownScaleFrom16BitTo8Bit(BitConverter.ToUInt16(image_data, i * 2 + 2)); //g
                 buff[i + 2] = DownScaleFrom16BitTo8Bit(BitConverter.ToUInt16(image_data, i * 2));     //r
                 buff[i + 3] = DownScaleFrom16BitTo8Bit(BitConverter.ToUInt16(image_data, i * 2 + 6)); //a
+            }
+            return true;
+        }
+
+        // Signed (SNORM) R, RG, RGB and RGBA with 8 or 16 bits a channel. A signed value s is shown as s + 128 (16 bit:
+        // its high byte + 128), so -1 is 0, 0 is 128 and +1 is 255; missing channels are 0 and a missing alpha is 255.
+        private bool DecodeSigned(byte[] image_data, byte[] buff, int bytesPerChannel, int channels)
+        {
+            var size = m_Width * m_Height;
+            var pixelBytes = bytesPerChannel * channels;
+            if (image_data.Length < size * pixelBytes)
+            {
+                return false;
+            }
+            Span<byte> rgba = stackalloc byte[4];
+            for (var i = 0; i < size; i++)
+            {
+                rgba[0] = 0;
+                rgba[1] = 0;
+                rgba[2] = 0;
+                rgba[3] = 255;
+                for (var c = 0; c < channels; c++)
+                {
+                    var offset = i * pixelBytes + c * bytesPerChannel;
+                    var signed = bytesPerChannel == 1 ? (sbyte)image_data[offset] : (sbyte)image_data[offset + 1];
+                    rgba[c] = (byte)(signed + 128);
+                }
+                buff[i * 4] = rgba[2];     //b
+                buff[i * 4 + 1] = rgba[1]; //g
+                buff[i * 4 + 2] = rgba[0]; //r
+                buff[i * 4 + 3] = rgba[3]; //a
             }
             return true;
         }

@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -19,6 +19,7 @@ namespace AssetStudio.GUI
         {
             InitializeComponent();
             LocaleCN.LocalizeForm(this);
+            Theming.Theme.Apply(this);
             assetGroupOptions.SelectedIndex = Properties.Settings.Default.assetGroupOption;
             restoreExtensionName.Checked = Properties.Settings.Default.restoreExtensionName;
             converttexture.Checked = Properties.Settings.Default.convertTexture;
@@ -49,6 +50,16 @@ namespace AssetStudio.GUI
             encrypted.Checked = Properties.Settings.Default.encrypted;
             key.Value = Properties.Settings.Default.key;
             minimalAssetMap.Checked = Properties.Settings.Default.minimalAssetMap;
+            dropAlpha.Checked = Properties.Settings.Default.dropAlpha;
+            spriteAlphaMask.Checked = Properties.Settings.Default.spriteAlphaMask;
+            keepSpriteSize.Checked = Properties.Settings.Default.keepSpriteSize;
+            unpackNormalMaps.Checked = Properties.Settings.Default.unpackNormalMaps;
+            allowDuplicates.Checked = Properties.Settings.Default.allowDuplicates;
+            overwriteExisting.Checked = Properties.Settings.Default.overwriteExisting;
+            rawResourceData.Checked = Properties.Settings.Default.rawResourceData;
+            rawByteArray.Checked = Properties.Settings.Default.rawByteArray;
+            fileNameFormat.SelectedIndex = (int)Exporter.NameFormat;
+            maxExportTasks.Value = Math.Clamp(Properties.Settings.Default.maxExportTasks, (int)maxExportTasks.Minimum, (int)maxExportTasks.Maximum);
             types = JsonConvert.DeserializeObject<Dictionary<ClassIDType, (bool, bool)>>(Properties.Settings.Default.types);
             uvs = JsonConvert.DeserializeObject<Dictionary<string, (bool, int)>>(Properties.Settings.Default.uvs);
 
@@ -100,6 +111,16 @@ namespace AssetStudio.GUI
             Properties.Settings.Default.encrypted = encrypted.Checked;
             Properties.Settings.Default.key = (byte)key.Value;
             Properties.Settings.Default.minimalAssetMap = minimalAssetMap.Checked;
+            Properties.Settings.Default.dropAlpha = dropAlpha.Checked;
+            Properties.Settings.Default.spriteAlphaMask = spriteAlphaMask.Checked;
+            Properties.Settings.Default.keepSpriteSize = keepSpriteSize.Checked;
+            Properties.Settings.Default.unpackNormalMaps = unpackNormalMaps.Checked;
+            Properties.Settings.Default.allowDuplicates = allowDuplicates.Checked;
+            Properties.Settings.Default.overwriteExisting = overwriteExisting.Checked;
+            Properties.Settings.Default.rawResourceData = rawResourceData.Checked;
+            Properties.Settings.Default.rawByteArray = rawByteArray.Checked;
+            Properties.Settings.Default.fileNameFormat = fileNameFormat.SelectedIndex;
+            Properties.Settings.Default.maxExportTasks = (int)maxExportTasks.Value;
             Properties.Settings.Default.types = JsonConvert.SerializeObject(types);
             Properties.Settings.Default.uvs = JsonConvert.SerializeObject(uvs);
             Properties.Settings.Default.texs = JsonConvert.SerializeObject(texs);
