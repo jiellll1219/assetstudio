@@ -257,6 +257,11 @@ namespace AssetStudio.GUI
                     var exportable = false;
                     switch (asset)
                     {
+                        // 内置类解析失败、按 typetree 兜底解析的对象（以及按 typetree 读取的 ShaderVariantCollection）：
+                        // 类型过滤允许导出时列出并可用（Convert 时导出字段 JSON）
+                        case TypeTreeObject typeTreeObject when typeTreeObject.type.CanExport():
+                            exportable = true;
+                            break;
                         case Texture2D m_Texture2D:
                             if (!string.IsNullOrEmpty(m_Texture2D.m_StreamData?.path))
                                 assetItem.FullSize = asset.byteSize + m_Texture2D.m_StreamData.size;
@@ -990,7 +995,10 @@ namespace AssetStudio.GUI
             {
                 type = MonoBehaviourToTypeTree(m_MonoBehaviour);
             }
-            var dict = type?.m_Nodes?.Count > 0 ? obj.ToType(type) : null;
+            // typetree 兜底对象用加载时已解析的字段，绝不重读对象数据流（partial 对象重读会在错位尾部卡死）
+            var dict = obj is TypeTreeObject typeTreeObject
+                ? typeTreeObject.ToType()
+                : type?.m_Nodes?.Count > 0 ? obj.ToType(type) : null;
             if (dict != null)
             {
                 return DumpNode.FromType(name, dict, type, resolvePPtr);

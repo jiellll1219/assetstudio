@@ -72,6 +72,9 @@ namespace AssetStudio.GUI
         //asset list sorting
         private int sortColumn = -1;
         private bool reverseSort;
+        // 一次只允许一个加载任务：加载仍在后台跑时，再次拖文件 / 点加载会 ResetForm -> Clear()
+        // 关闭正在被后台加载线程使用的 reader，触发 ObjectDisposedException（Cannot access a closed file）。
+        private bool loadingAssets;
 
         //tree search
         private int nextGObject;
@@ -353,18 +356,26 @@ namespace AssetStudio.GUI
 
         public async void LoadPaths(params string[] paths)
         {
-            ResetForm();
-            assetsManager.SpecifyUnityVersion = specifyUnityVersion.Text;
-            assetsManager.Game = Studio.Game;
-            if (paths.Length == 1 && Directory.Exists(paths[0]))
+            if (!BeginLoadAssets()) return;
+            try
             {
-                await Task.Run(() => assetsManager.LoadFolder(paths[0]));
+                ResetForm();
+                assetsManager.SpecifyUnityVersion = specifyUnityVersion.Text;
+                assetsManager.Game = Studio.Game;
+                if (paths.Length == 1 && Directory.Exists(paths[0]))
+                {
+                    await Task.Run(() => assetsManager.LoadFolder(paths[0]));
+                }
+                else
+                {
+                    await Task.Run(() => assetsManager.LoadFiles(paths));
+                }
+                BuildAssetStructures();
             }
-            else
+            finally
             {
-                await Task.Run(() => assetsManager.LoadFiles(paths));
+                EndLoadAssets();
             }
-            BuildAssetStructures();
         }
 
         private async void loadFile_Click(object sender, EventArgs e)
@@ -372,17 +383,25 @@ namespace AssetStudio.GUI
             openFileDialog1.InitialDirectory = openDirectoryBackup;
             if (openFileDialog1.ShowDialog(this) == DialogResult.OK)
             {
-                var paths = openFileDialog1.FileNames;
-                ResetForm();
-                openDirectoryBackup = Path.GetDirectoryName(paths[0]);
-                assetsManager.SpecifyUnityVersion = specifyUnityVersion.Text;
-                assetsManager.Game = Studio.Game;
-                if (paths.Length == 1 && File.Exists(paths[0]) && Path.GetExtension(paths[0]) == ".txt")
+                if (!BeginLoadAssets()) return;
+                try
                 {
-                    paths = File.ReadAllLines(paths[0]);
+                    var paths = openFileDialog1.FileNames;
+                    ResetForm();
+                    openDirectoryBackup = Path.GetDirectoryName(paths[0]);
+                    assetsManager.SpecifyUnityVersion = specifyUnityVersion.Text;
+                    assetsManager.Game = Studio.Game;
+                    if (paths.Length == 1 && File.Exists(paths[0]) && Path.GetExtension(paths[0]) == ".txt")
+                    {
+                        paths = File.ReadAllLines(paths[0]);
+                    }
+                    await Task.Run(() => assetsManager.LoadFiles(paths));
+                    BuildAssetStructures();
                 }
-                await Task.Run(() => assetsManager.LoadFiles(paths));
-                BuildAssetStructures();
+                finally
+                {
+                    EndLoadAssets();
+                }
             }
         }
 
@@ -392,13 +411,38 @@ namespace AssetStudio.GUI
             openFolderDialog.InitialFolder = openDirectoryBackup;
             if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
             {
-                ResetForm();
-                openDirectoryBackup = openFolderDialog.Folder;
-                assetsManager.SpecifyUnityVersion = specifyUnityVersion.Text;
-                assetsManager.Game = Studio.Game;
-                await Task.Run(() => assetsManager.LoadFolder(openFolderDialog.Folder));
-                BuildAssetStructures();
+                if (!BeginLoadAssets()) return;
+                try
+                {
+                    ResetForm();
+                    openDirectoryBackup = openFolderDialog.Folder;
+                    assetsManager.SpecifyUnityVersion = specifyUnityVersion.Text;
+                    assetsManager.Game = Studio.Game;
+                    await Task.Run(() => assetsManager.LoadFolder(openFolderDialog.Folder));
+                    BuildAssetStructures();
+                }
+                finally
+                {
+                    EndLoadAssets();
+                }
             }
+        }
+
+        private bool BeginLoadAssets()
+        {
+            if (loadingAssets)
+            {
+                StatusStripUpdate(LocaleCN.T("Loading files, please wait for the current load to finish !!"));
+                Logger.Info(LocaleCN.T("Loading files, please wait for the current load to finish !!"));
+                return false;
+            }
+            loadingAssets = true;
+            return true;
+        }
+
+        private void EndLoadAssets()
+        {
+            loadingAssets = false;
         }
 
         private async void extractFileToolStripMenuItem_Click(object sender, EventArgs e)
@@ -1175,6 +1219,9 @@ namespace AssetStudio.GUI
                     case Mesh m_Mesh:
                         PreviewMesh(m_Mesh);
                         break;
+                    case TypeTreeObject m_TypeTreeObject when m_TypeTreeObject.type == ClassIDType.Shader:
+                        PreviewTypeTreeShader(m_TypeTreeObject);
+                        break;
                     case VideoClip _:
                     case MovieTexture _:
                         StatusStripUpdate(LocaleCN.T("Only supported export."));
@@ -1680,7 +1727,21 @@ namespace AssetStudio.GUI
             var str = clip.Convert();
             if (string.IsNullOrEmpty(str))
                 str = LocaleCN.T("Legacy animation is not supported");
+            else if (HasNoCurves(clip))
+                str = LocaleCN.T("无关键帧数据（空 AnimationClip）");
             PreviewText(str.Replace("\n", "\r\n"));
+        }
+
+        private static bool HasNoCurves(AnimationClip clip)
+        {
+            return (clip.m_RotationCurves == null || clip.m_RotationCurves.Count == 0)
+                && (clip.m_CompressedRotationCurves == null || clip.m_CompressedRotationCurves.Count == 0)
+                && (clip.m_EulerCurves == null || clip.m_EulerCurves.Count == 0)
+                && (clip.m_PositionCurves == null || clip.m_PositionCurves.Count == 0)
+                && (clip.m_ScaleCurves == null || clip.m_ScaleCurves.Count == 0)
+                && (clip.m_FloatCurves == null || clip.m_FloatCurves.Count == 0)
+                && (clip.m_PPtrCurves == null || clip.m_PPtrCurves.Count == 0)
+                && (clip.m_DiscreteCurves == null || clip.m_DiscreteCurves.Count == 0);
         }
 
         private void PreviewModel(ModelConverter model)
@@ -1792,6 +1853,25 @@ namespace AssetStudio.GUI
         {
             textPreviewBox.Text = text;
             textPreviewBox.Visible = true;
+        }
+
+        private void PreviewTypeTreeShader(TypeTreeObject tto)
+        {
+            //HG-modified shaders read from their type tree: render m_ParsedForm through the same
+            //converter the regular Shader class uses, falling back to the field JSON on failure.
+            string str = null;
+            if (TypeTreeShaderBinder.TryBindSerializedShader(tto.m_TreeValues, out var parsedForm, out var platforms))
+            {
+                try
+                {
+                    str = ShaderConverter.Convert(parsedForm, platforms);
+                }
+                catch (Exception e)
+                {
+                    Logger.Warning($"Shader converted text failed: {e.Message}");
+                }
+            }
+            PreviewText(string.IsNullOrEmpty(str) ? tto.Dump() : str.Replace("\n", "\r\n"));
         }
 
         private void SetProgressBarValue(int value)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Buffers.Binary;
 using System.Collections;
 using System.Collections.Generic;
@@ -837,6 +837,22 @@ namespace AssetStudio
                     var channelMask = new BitArray(new[] { (int)m_Stream.channelMask });
                     if (channelMask.Get(chn))
                     {
+                        if (reader.Game.Type.IsArknightsEndfield() && chn == 1)
+                        {
+                            //HG packs the normal as an octahedral snorm16x2 (x, y at 2 bytes each), but its
+                            //channel entry claims float with a garbage dimension (e.g. 49 → 1): the generic
+                            //float read would leave one bogus component per vertex, so decode it directly.
+                            var normalBytes = new byte[m_VertexCount * 4];
+                            for (int v = 0; v < m_VertexCount; v++)
+                            {
+                                var vertexOffset = (int)m_Stream.offset + m_Channel.offset + (int)m_Stream.stride * v;
+                                Buffer.BlockCopy(m_VertexData.m_DataSize, vertexOffset, normalBytes, v * 4, 4);
+                            }
+                            var normalPairs = MeshHelper.BytesToFloatArray(normalBytes, MeshHelper.VertexFormat.SNorm16);
+                            m_Normals = MeshHelper.DecodeOctahedralNormals(normalPairs, m_VertexCount);
+                            continue;
+                        }
+
                         if (version[0] < 2018 && chn == 2 && m_Channel.format == 2) //kShaderChannelColor && kChannelFormatColor
                         {
                             m_Channel.dimension = 4;
@@ -1469,6 +1485,34 @@ namespace AssetStudio
         public static bool IsIntFormat(VertexFormat format)
         {
             return format >= VertexFormat.UInt8;
+        }
+
+        public static float[] DecodeOctahedralNormals(float[] pairs, int vertexCount)
+        {
+            var normals = new float[vertexCount * 3];
+            for (int i = 0; i < vertexCount; i++)
+            {
+                var x = pairs[i * 2];
+                var y = pairs[i * 2 + 1];
+                var z = 1f - Math.Abs(x) - Math.Abs(y);
+                if (z < 0f) //octahedral folding: the vector leaves the diamond, fold it back
+                {
+                    x = (1f - Math.Abs(y)) * Math.Sign(x);
+                    y = (1f - Math.Abs(x)) * Math.Sign(y);
+                    z = 1f - Math.Abs(x) - Math.Abs(y);
+                }
+                var length = (float)Math.Sqrt(x * x + y * y + z * z);
+                if (length > 0f)
+                {
+                    x /= length;
+                    y /= length;
+                    z /= length;
+                }
+                normals[i * 3] = x;
+                normals[i * 3 + 1] = y;
+                normals[i * 3 + 2] = z;
+            }
+            return normals;
         }
 
         public static float[] BytesToFloatArray(byte[] inputBytes, VertexFormat format)

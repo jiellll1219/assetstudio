@@ -580,6 +580,7 @@ namespace AssetStudio
         {
             Logger.Info($"Loading {reader.FullPath}");
 
+            var added = false;
             try
             {
                 var assetsFile = new SerializedFile(reader, this);
@@ -587,19 +588,18 @@ namespace AssetStudio
 
                 lock (assetsFileListLock)
                 {
-                    if (!AddOrReplaceAssetsFile(assetsFile, reader.FullPath))
-                    {
-                        reader.Dispose();
-                        return; // Don't process externals for a skipped duplicate
-
-                    }
+                    added = AddOrReplaceAssetsFile(assetsFile, reader.FullPath);
                 }
 
                 // An entry's path is inside the zip, a folder that does not exist: searching it threw, and the catch
                 // below closed the reader of a file already in the list. Other entries load with the zip itself.
-                if (fromZip)
+                if (fromZip || !added)
                 {
-                    return;
+                    if (!added)
+                    {
+                        reader.Dispose();
+                    }
+                    return; // Don't process externals for a skipped duplicate
                 }
 
                 foreach (var sharedFile in assetsFile.m_Externals)
@@ -647,7 +647,12 @@ namespace AssetStudio
             catch (Exception e)
             {
                 Logger.Error($"{Locale.T("Error while reading assets file ")}{reader.FullPath}", e);
-                reader.Dispose();
+                // 文件已进列表时绝不能关 reader：对象数据是在 ReadAssets 里从这个流上读的，
+                // 提前 Dispose 会让它的所有对象报 ObjectDisposedException（Cannot access a closed file）。
+                if (!added)
+                {
+                    reader.Dispose();
+                }
             }
         }
 
@@ -1205,59 +1210,152 @@ namespace AssetStudio
                     }
                     var objectReader = new ObjectReader(assetsFile.reader, assetsFile, objectInfo, Game);
 
+                    Object obj;
                     try
                     {
-                        Object obj = objectReader.type switch
-                        {
-                            ClassIDType.Animation when ClassIDType.Animation.CanParse() => new Animation(objectReader),
-                            ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanParse() => new AnimationClip(objectReader),
-                            ClassIDType.Animator when ClassIDType.Animator.CanParse() => new Animator(objectReader),
-                            ClassIDType.AnimatorController when ClassIDType.AnimatorController.CanParse() => new AnimatorController(objectReader),
-                            ClassIDType.AnimatorOverrideController when ClassIDType.AnimatorOverrideController.CanParse() => new AnimatorOverrideController(objectReader),
-                            ClassIDType.AssetBundle when ClassIDType.AssetBundle.CanParse() => new AssetBundle(objectReader),
-                            ClassIDType.AudioClip when ClassIDType.AudioClip.CanParse() => new AudioClip(objectReader),
-                            ClassIDType.Avatar when ClassIDType.Avatar.CanParse() => new Avatar(objectReader),
-                            ClassIDType.Font when ClassIDType.Font.CanParse() => new Font(objectReader),
-                            ClassIDType.GameObject when ClassIDType.GameObject.CanParse() => new GameObject(objectReader),
-                            ClassIDType.IndexObject when ClassIDType.IndexObject.CanParse() => new IndexObject(objectReader),
-                            ClassIDType.Material when ClassIDType.Material.CanParse() => new Material(objectReader),
-                            ClassIDType.Mesh when ClassIDType.Mesh.CanParse() => new Mesh(objectReader),
-                            ClassIDType.MeshFilter when ClassIDType.MeshFilter.CanParse() => new MeshFilter(objectReader),
-                            ClassIDType.MeshRenderer when ClassIDType.MeshRenderer.CanParse() => MeshRenderer.Read(objectReader),
-                            ClassIDType.MiHoYoBinData when ClassIDType.MiHoYoBinData.CanParse() => new MiHoYoBinData(objectReader),
-                            ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanParse() => new MonoBehaviour(objectReader),
-                            ClassIDType.MonoScript when ClassIDType.MonoScript.CanParse() => new MonoScript(objectReader),
-                            ClassIDType.MovieTexture when ClassIDType.MovieTexture.CanParse() => new MovieTexture(objectReader),
-                            ClassIDType.PlayerSettings when ClassIDType.PlayerSettings.CanParse() => new PlayerSettings(objectReader),
-                            ClassIDType.RectTransform when ClassIDType.RectTransform.CanParse() => new RectTransform(objectReader),
-                            ClassIDType.Shader when ClassIDType.Shader.CanParse() => new Shader(objectReader),
-                            ClassIDType.SkinnedMeshRenderer when ClassIDType.SkinnedMeshRenderer.CanParse() => SkinnedMeshRenderer.Read(objectReader),
-                            ClassIDType.Sprite when ClassIDType.Sprite.CanParse() => new Sprite(objectReader),
-                            ClassIDType.SpriteAtlas when ClassIDType.SpriteAtlas.CanParse() => new SpriteAtlas(objectReader),
-                            ClassIDType.TextAsset when ClassIDType.TextAsset.CanParse() => new TextAsset(objectReader),
-                            ClassIDType.Texture2D when ClassIDType.Texture2D.CanParse() => new Texture2D(objectReader),
-                            ClassIDType.Texture2DArray when ClassIDType.Texture2DArray.CanParse() => new Texture2DArray(objectReader),
-                            ClassIDType.Transform when ClassIDType.Transform.CanParse() => new Transform(objectReader),
-                            ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse() => new VideoClip(objectReader),
-                            ClassIDType.ResourceManager when ClassIDType.ResourceManager.CanParse() => new ResourceManager(objectReader),
-                            _ => new Object(objectReader),
-                        };
-                        assetsFile.AddObject(obj);
+                        obj = ReadObject(objectReader);
                     }
                     catch (Exception e)
                     {
-                        var sb = new StringBuilder();
-                        sb.AppendLine(Locale.T("Unable to load object"))
-                            .AppendLine($"Assets {assetsFile.fileName}")
-                            .AppendLine($"Path {assetsFile.originalPath}")
-                            .AppendLine($"Type {objectReader.type}")
-                            .AppendLine($"PathID {objectInfo.m_PathID}")
-                            .Append(e);
-                        Logger.Error(sb.ToString());
+                        // 内置类的字段布局与文件不一致（例如 HyperGryph 改过字段顺序 / 新增字段）：改用文件内嵌的
+                        // typetree 兜底解析；typetree 缺失或也读不了时降级为警告并列出对象，不让单个对象拖垮加载。
+                        obj = ReadObjectFromTypeTree(objectReader, e);
+                        if (obj == null)
+                        {
+                            var sb = new StringBuilder();
+                            sb.AppendLine(Locale.T("Unable to load object"))
+                                .AppendLine($"Assets {assetsFile.fileName}")
+                                .AppendLine($"Path {assetsFile.originalPath}")
+                                .AppendLine($"Type {objectReader.type}")
+                                .AppendLine($"PathID {objectInfo.m_PathID}")
+                                .Append(e);
+                            Logger.Error(sb.ToString());
+                            Progress.Report(++i, progressCount);
+                            continue;
+                        }
                     }
+                    assetsFile.AddObject(obj);
 
                     Progress.Report(++i, progressCount);
                 }
+            }
+        }
+
+        private static Object ReadObject(ObjectReader objectReader)
+        {
+            return objectReader.type switch
+            {
+                ClassIDType.Animation when ClassIDType.Animation.CanParse() => new Animation(objectReader),
+                ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanParse() => new AnimationClip(objectReader),
+                ClassIDType.Animator when ClassIDType.Animator.CanParse() => new Animator(objectReader),
+                ClassIDType.AnimatorController when ClassIDType.AnimatorController.CanParse() => new AnimatorController(objectReader),
+                ClassIDType.AnimatorOverrideController when ClassIDType.AnimatorOverrideController.CanParse() => new AnimatorOverrideController(objectReader),
+                ClassIDType.AssetBundle when ClassIDType.AssetBundle.CanParse() => new AssetBundle(objectReader),
+                ClassIDType.AudioClip when ClassIDType.AudioClip.CanParse() => new AudioClip(objectReader),
+                ClassIDType.Avatar when ClassIDType.Avatar.CanParse() => new Avatar(objectReader),
+                ClassIDType.Font when ClassIDType.Font.CanParse() => new Font(objectReader),
+                ClassIDType.GameObject when ClassIDType.GameObject.CanParse() => new GameObject(objectReader),
+                ClassIDType.IndexObject when ClassIDType.IndexObject.CanParse() => new IndexObject(objectReader),
+                ClassIDType.Material when ClassIDType.Material.CanParse() => new Material(objectReader),
+                ClassIDType.Mesh when ClassIDType.Mesh.CanParse() => new Mesh(objectReader),
+                ClassIDType.MeshFilter when ClassIDType.MeshFilter.CanParse() => new MeshFilter(objectReader),
+                ClassIDType.MeshRenderer when ClassIDType.MeshRenderer.CanParse() => MeshRenderer.Read(objectReader),
+                ClassIDType.MiHoYoBinData when ClassIDType.MiHoYoBinData.CanParse() => new MiHoYoBinData(objectReader),
+                ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanParse() => new MonoBehaviour(objectReader),
+                ClassIDType.MonoScript when ClassIDType.MonoScript.CanParse() => new MonoScript(objectReader),
+                ClassIDType.MovieTexture when ClassIDType.MovieTexture.CanParse() => new MovieTexture(objectReader),
+                ClassIDType.PlayerSettings when ClassIDType.PlayerSettings.CanParse() => new PlayerSettings(objectReader),
+                ClassIDType.RectTransform when ClassIDType.RectTransform.CanParse() => new RectTransform(objectReader),
+                // HG 给 Shader 换了序列化布局（见 IsHgModifiedShader）：内置类按错位数据会跑几十秒的垃圾循环，
+                // 直接走 typetree 兜底（typetree 是权威，m_ParsedForm 能完整读出）。
+                ClassIDType.Shader when ClassIDType.Shader.CanParse() && !IsHgModifiedShader(objectReader) => new Shader(objectReader),
+                ClassIDType.Shader when ClassIDType.Shader.CanParse() => ReadObjectByTypeTree(objectReader),
+                // 没有内置类的类型：有 typetree 时也按 typetree 读出字段（能拿到 m_Name 和 Dump 内容）
+                ClassIDType.ShaderVariantCollection when ClassIDType.ShaderVariantCollection.CanParse() => ReadObjectByTypeTree(objectReader),
+                ClassIDType.SkinnedMeshRenderer when ClassIDType.SkinnedMeshRenderer.CanParse() => SkinnedMeshRenderer.Read(objectReader),
+                ClassIDType.Sprite when ClassIDType.Sprite.CanParse() => new Sprite(objectReader),
+                ClassIDType.SpriteAtlas when ClassIDType.SpriteAtlas.CanParse() => new SpriteAtlas(objectReader),
+                ClassIDType.TextAsset when ClassIDType.TextAsset.CanParse() => new TextAsset(objectReader),
+                ClassIDType.Texture2D when ClassIDType.Texture2D.CanParse() => new Texture2D(objectReader),
+                ClassIDType.Texture2DArray when ClassIDType.Texture2DArray.CanParse() => new Texture2DArray(objectReader),
+                ClassIDType.Transform when ClassIDType.Transform.CanParse() => new Transform(objectReader),
+                ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse() => new VideoClip(objectReader),
+                ClassIDType.ResourceManager when ClassIDType.ResourceManager.CanParse() => new ResourceManager(objectReader),
+                _ => new Object(objectReader),
+            };
+        }
+
+        /// <summary>
+        /// HG（HyperGryph）修订过的 Shader 序列化布局：SerializedShader 的 m_KeywordNames 与 m_KeywordFlags 之间多
+        /// m_DifferentMaterialCbKeywordNames；根上 m_ParsedForm 之后多 m_EnableShaderLODStreaming 与 subShaderBlobs，
+        /// 且尾部 blob 不在对象数据里。内置 Shader 类在这些对象上会按错位数据跑几十秒的垃圾循环才抛异常。
+        /// </summary>
+        private static bool IsHgModifiedShader(ObjectReader objectReader)
+        {
+            var type = objectReader.serializedType?.m_Type;
+            return type != null
+                && (type.HasNode("m_DifferentMaterialCbKeywordNames")
+                    || type.HasNode("subShaderBlobs")
+                    || type.HasNode("m_EnableShaderLODStreaming"));
+        }
+
+        /// <summary>
+        /// 内置类解析抛异常后的兜底：按对象所在 SerializedFile 自带的 typetree 读字段，得到 TypeTreeObject。
+        /// 没有 typetree（m_EnableTypeTree=0 / 该类型没有 typetree）时返回 null，调用方按原来的方式报错。
+        /// typetree 读出来与对象数据不一致（typetree 也描述不了 HG 的自定义布局）时保留已读字段并标记为部分解析。
+        /// </summary>
+        private static Object ReadObjectFromTypeTree(ObjectReader objectReader, Exception builtinError)
+        {
+            var m_Type = objectReader.serializedType?.m_Type;
+            var what = $"{objectReader.assetsFile.fileName} 的 {objectReader.type} (PathID {objectReader.m_PathID})";
+            if (m_Type?.m_Nodes == null || m_Type.m_Nodes.Count == 0)
+            {
+                Logger.Warning($"{what}：内置类解析失败（{builtinError.GetType().Name}: {builtinError.Message}），且该 SerializedType 没有 typetree，无法兜底解析");
+                return null;
+            }
+
+            try
+            {
+                var values = TypeTreeHelper.ReadType(m_Type, objectReader, out var complete);
+                var bytesRead = objectReader.Position - objectReader.byteStart;
+                var partial = !complete || bytesRead != objectReader.byteSize;
+                if (partial)
+                {
+                    Logger.Warning($"{what}：内置类解析失败（{builtinError.GetType().Name}: {builtinError.Message}），改用内嵌 typetree 兜底解析；typetree 与对象数据不完全一致，读到 {bytesRead}/{objectReader.byteSize} 字节后错位，保留错位前的字段");
+                }
+                else
+                {
+                    // 完整兜底成功属于常态（HG 修改类布局的对象大量存在），降为 Verbose 避免批量加载刷屏；
+                    // partial（错位）与兜底失败才保留 Warning。
+                    Logger.Verbose($"{what}：内置类解析失败（{builtinError.GetType().Name}: {builtinError.Message}），已改用内嵌 typetree 兜底解析（{values?.Count ?? 0} 个字段）");
+                }
+                return new TypeTreeObject(objectReader, values, builtinError.ToString(), partial, bytesRead);
+            }
+            catch (Exception e)
+            {
+                Logger.Warning($"{what}：内置类解析失败（{builtinError.GetType().Name}: {builtinError.Message}），内嵌 typetree 兜底解析也失败（{e.GetType().Name}: {e.Message}）；对象仍列出并标记为解析失败");
+                return new TypeTreeObject(objectReader, null, builtinError + "\r\n" + e);
+            }
+        }
+
+        // 没有内置类的类型：按 typetree 读字段。没有 typetree 或读取失败时退回普通 Object（不解析字段）。
+        private static Object ReadObjectByTypeTree(ObjectReader objectReader)
+        {
+            var m_Type = objectReader.serializedType?.m_Type;
+            if (m_Type?.m_Nodes == null || m_Type.m_Nodes.Count == 0)
+            {
+                return new Object(objectReader);
+            }
+            try
+            {
+                var values = TypeTreeHelper.ReadType(m_Type, objectReader, out var complete);
+                var bytesRead = objectReader.Position - objectReader.byteStart;
+                return new TypeTreeObject(objectReader, values, null, !complete || bytesRead != objectReader.byteSize, bytesRead);
+            }
+            catch (Exception e)
+            {
+                Logger.Warning($"{objectReader.assetsFile.fileName} 的 {objectReader.type} (PathID {objectReader.m_PathID})：typetree 读取失败（{e.GetType().Name}: {e.Message}）");
+                return new TypeTreeObject(objectReader, null, e.ToString());
             }
         }
 

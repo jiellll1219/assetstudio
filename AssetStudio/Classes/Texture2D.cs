@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 
@@ -58,6 +58,12 @@ namespace AssetStudio
             else
             {
                 m_WrapMode = reader.ReadInt32();
+            }
+            // Unity 2022.2+（以及 HyperGryph 的 2021.3 构建）在 m_WrapW 之后还有 m_TextureGroup（4 字节）。
+            // 以文件自带的 typetree 为准：有该节点才读，否则会把 m_TextureSettings 之后的字段全部读错位。
+            if (!reader.Game.Type.IsExAstris() && reader.serializedType?.m_Type?.HasNode("m_TextureGroup") == true)
+            {
+                var m_TextureGroup = reader.ReadInt32();
             }
         }
     }

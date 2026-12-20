@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
@@ -48,9 +48,25 @@ namespace AssetStudio
         }
         private void ProcessInner()
         {
-            var m_Clip = animationClip.m_MuscleClip.m_Clip;
+            var m_Clip = animationClip.m_MuscleClip?.m_Clip;
             var bindings = animationClip.m_ClipBindingConstant;
+
+            // HG（终末地）部分 AnimationClip 内置类按错位数据"成功"解析：m_MuscleClip / m_ClipBindingConstant 可能为空，
+            // 旧行为会在 ProcessStreams 里抛 NRE。空数据的 clip 按无关键帧处理，直接产出空曲线集。
+            if (m_Clip == null || bindings?.genericBindings == null || bindings.genericBindings.Count == 0)
+            {
+                Logger.Verbose($"AnimationClip {animationClip.m_Name}：缺少 muscle clip 或 binding 数据（m_Clip={m_Clip != null}, bindings={bindings?.genericBindings?.Count ?? 0}），按无关键帧数据处理");
+                CreateCurves();
+                return;
+            }
+
             var tos = animationClip.FindTOS();
+            if (tos == null || tos.Count == 0)
+            {
+                Logger.Verbose($"AnimationClip {animationClip.m_Name}：无法构建 TOS 路径映射，按无关键帧数据处理");
+                CreateCurves();
+                return;
+            }
 
             var streamedFrames = m_Clip.m_StreamedClip.ReadData();
             var lastDenseFrame = m_Clip.m_DenseClip.m_FrameCount / m_Clip.m_DenseClip.m_SampleRate;
@@ -96,6 +112,12 @@ namespace AssetStudio
 
         private void ProcessStreams(List<StreamedClip.StreamedFrame> streamFrames, AnimationClipBindingConstant bindings, Dictionary<uint, string> tos, float sampleRate)
         {
+            if (streamFrames == null || streamFrames.Count == 0 || bindings == null || tos == null || sampleRate <= 0)
+            {
+                Logger.Verbose($"AnimationClip {animationClip.m_Name}：ProcessStreams 跳过（streamFrames={streamFrames?.Count ?? 0}, bindings={bindings?.genericBindings?.Count ?? 0}, tos={tos?.Count ?? 0}, sampleRate={sampleRate}）");
+                return;
+            }
+
             var curveValues = new float[4];
             var inSlopeValues = new float[4];
             var outSlopeValues = new float[4];
@@ -114,6 +136,12 @@ namespace AssetStudio
                     if (!game.Type.IsSRGroup())
                         index += (int)animationClip.m_MuscleClip.m_Clip.m_ACLClip.CurveCount;
                     var binding = bindings.FindBinding(index);
+                    if (binding == null)
+                    {
+                        // index 超出 genericBindings 总量（错位数据）：之后只会更大，直接跳过剩余曲线。
+                        Logger.Verbose($"AnimationClip {animationClip.m_Name}：曲线 index {index} 超出 genericBindings 数量，跳过剩余流式曲线");
+                        break;
+                    }
 
                     var path = GetCurvePath(tos, binding.path);
                     if (binding.typeID == ClassIDType.Transform)
@@ -163,6 +191,11 @@ namespace AssetStudio
                     if (!game.Type.IsSRGroup())
                         index += (int)clip.m_ACLClip.CurveCount;
                     var binding = bindings.FindBinding(index);
+                    if (binding == null)
+                    {
+                        Logger.Verbose($"AnimationClip {animationClip.m_Name}：dense 曲线 index {index} 超出 genericBindings 数量，跳过剩余曲线");
+                        break;
+                    }
                     var path = GetCurvePath(tos, binding.path);
                     var framePosition = frameOffset + curveIndex;
                     if (binding.typeID == ClassIDType.Transform)
@@ -200,6 +233,11 @@ namespace AssetStudio
                     if (game.Type.IsSRGroup())
                         index += (int)(clip.m_DenseClip.m_CurveCount + clip.m_StreamedClip.curveCount);
                     GenericBinding binding = bindings.FindBinding(index);
+                    if (binding == null)
+                    {
+                        Logger.Verbose($"AnimationClip {animationClip.m_Name}：ACL 曲线 index {index} 超出 genericBindings 数量，跳过剩余曲线");
+                        break;
+                    }
                     string path = GetCurvePath(tos, binding.path);
                     int framePosition = frameOffset + curveIndex;
                     if (binding.typeID == ClassIDType.Transform)
@@ -239,6 +277,11 @@ namespace AssetStudio
                     if (clip.m_ACLClip.IsSet)
                         index += (int)clip.m_ACLClip.CurveCount;
                     GenericBinding binding = bindings.FindBinding(index);
+                    if (binding == null)
+                    {
+                        Logger.Verbose($"AnimationClip {animationClip.m_Name}：constant 曲线 index {index} 超出 genericBindings 数量，跳过剩余曲线");
+                        break;
+                    }
                     string path = GetCurvePath(tos, binding.path);
                     if (binding.typeID == ClassIDType.Transform)
                     {

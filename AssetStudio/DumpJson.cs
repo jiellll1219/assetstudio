@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 
 namespace AssetStudio
@@ -15,7 +15,8 @@ namespace AssetStudio
             var type = obj.serializedType?.m_Type;
             if (type?.m_Nodes?.Count > 0)
             {
-                var fields = obj.ToType(type);
+                // TypeTreeObject 返回缓存的字典；其它对象与 ToType(type) 相同
+                var fields = obj.ToType();
                 if (fields != null)
                 {
                     // As a MonoBehaviour's JSON is written (the Convert export)

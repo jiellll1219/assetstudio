@@ -315,6 +315,11 @@ namespace AssetStudio.CLI
             var exportable = false;
             switch (asset)
             {
+                // 内置类解析失败、按 typetree 兜底解析的对象（以及按 typetree 读取的 ShaderVariantCollection）：
+                // 类型过滤允许导出时列出并可用（Convert 时导出字段 JSON）
+                case TypeTreeObject typeTreeObject when typeTreeObject.type.CanExport():
+                    exportable = true;
+                    break;
                 case GameObject m_GameObject:
                     exportable = ClassIDType.GameObject.CanExport() && m_GameObject.HasModel();
                     break;

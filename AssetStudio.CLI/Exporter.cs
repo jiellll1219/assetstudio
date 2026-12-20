@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using System.Collections.Generic;
 using System.IO;
@@ -512,6 +512,31 @@ namespace AssetStudio.CLI
 
         public static bool ExportConvertFile(AssetItem item, string exportPath, ImageFormat imageFormat = ImageFormat.Png)
         {
+            // typetree 兜底对象没有内置类可转：导出 typetree 字段的 JSON（Dump JSON 的格式）；
+            // 连 typetree 都没读出来的失败对象导出原始字节
+            if (item.Asset is TypeTreeObject typeTreeObject)
+            {
+                if (item.Type == ClassIDType.Shader && typeTreeObject.m_TreeValues != null
+                    && TypeTreeShaderBinder.TryBindSerializedShader(typeTreeObject.m_TreeValues, out var parsedForm, out var platforms))
+                {
+                    //render the parsed form as shader text like the regular Shader export does
+                    try
+                    {
+                        var str = AssetStudio.ShaderConverter.Convert(parsedForm, platforms);
+                        if (!TryExportFile(exportPath, item, ".shader", out var exportFullPath))
+                            return false;
+                        File.WriteAllText(exportFullPath, str);
+                        return true;
+                    }
+                    catch (System.Exception e)
+                    {
+                        Logger.Warning($"Shader converted text failed: {e}\n{e.StackTrace}");
+                        //fall back to the type tree JSON below
+                    }
+                }
+                return typeTreeObject.m_TreeValues != null ? ExportDumpJSONFile(item, exportPath) : ExportRawFile(item, exportPath);
+            }
+
             switch (item.Type)
             {
                 case ClassIDType.GameObject:

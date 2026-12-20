@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using System.Collections.Specialized;
 
 namespace AssetStudio
@@ -47,7 +47,7 @@ namespace AssetStudio
             }
         }
 
-        public string Dump()
+        public virtual string Dump()
         {
             if (serializedType?.m_Type != null)
             {
@@ -71,7 +71,7 @@ namespace AssetStudio
             return null;
         }
 
-        public OrderedDictionary ToType()
+        public virtual OrderedDictionary ToType()
         {
             if (serializedType?.m_Type != null)
             {

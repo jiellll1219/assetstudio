@@ -165,6 +165,10 @@ namespace AssetStudio.GUI
             var exportable = false;
             switch (asset)
             {
+                // 内置类解析失败、按 typetree 兜底解析的对象（以及按 typetree 读取的 ShaderVariantCollection）
+                case TypeTreeObject typeTreeObject when typeTreeObject.type.CanExport():
+                    exportable = true;
+                    break;
                 case GameObject m_GameObject:
                     exportable = ClassIDType.GameObject.CanExport() && m_GameObject.HasModel();
                     break;

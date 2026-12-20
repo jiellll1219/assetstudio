@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Buffers.Binary;
 using System.Collections;
 using System.Collections.Generic;
@@ -10,6 +10,52 @@ namespace AssetStudio
 {
     public static class TypeTreeHelper
     {
+        // 解析预算：typetree 解析（兜底加载 / Dump）时对节点值总数和耗时设上限，超限抛出并中断。
+        // 防止在 typetree 与对象数据不一致的垃圾数据上跑几十秒甚至死循环
+        // （例如 HG 改过布局的 Shader 尾部、超大对象的错位数组 size）。
+        // 兜底解析超限由 ReadType 的字段级 catch 标记为 partial；Dump 超限返回已生成的部分文本。
+        internal sealed class TypeTreeBudgetException : Exception
+        {
+            public TypeTreeBudgetException(string message) : base(message) { }
+        }
+
+        internal sealed class ParseBudget
+        {
+            private readonly System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            private long values;
+            private readonly long maxValues;
+            private readonly long maxTicks;
+
+            internal ParseBudget(TimeSpan maxTime, long maxValues)
+            {
+                this.maxValues = maxValues;
+                maxTicks = (long)(maxTime.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+            }
+
+            internal void Tick(long increment = 1)
+            {
+                values += increment;
+                if (values > maxValues)
+                {
+                    throw new TypeTreeBudgetException($"typetree 解析值数量超过上限 {maxValues}，已中断");
+                }
+                // 时间检查每 4096 个值做一次，避免每次迭代都查高精度计时器
+                if ((values & 0xFFF) == 0 && watch.ElapsedTicks > maxTicks)
+                {
+                    throw new TypeTreeBudgetException($"typetree 解析耗时超过上限，已中断");
+                }
+            }
+        }
+
+        // 加载期兜底解析的预算：保证单个巨型对象也不会拖住整体加载
+        private static readonly TimeSpan FallbackMaxTime = TimeSpan.FromSeconds(30);
+        private const long FallbackMaxValues = 8_000_000;
+        // Dump（预览）的预算：快速返回已生成的部分文本
+        private static readonly TimeSpan DumpMaxTime = TimeSpan.FromSeconds(10);
+        private const long DumpMaxValues = 2_000_000;
+        // Dump 文本长度上限：超大对象按节点值读不超时也可能生成几百 MB 的字符串，必须再按输出长度截断
+        private const int DumpMaxChars = 16_000_000;
+
         // [SerializeReference] data: the object's tree ends in a ManagedReferencesRegistry whose entries are
         // ReferencedObjects. An entry's data node (ReferencedObjectData) has no tree of its own: its fields are laid out
         // by the reference type that the entry names (class, ns, asm), one of the file's m_RefTypes. Read as UnityPy
@@ -30,35 +76,69 @@ namespace AssetStudio
         {
             public readonly List<SerializedType> RefTypes;
             public readonly bool InRegistry;
+            public readonly ParseBudget Budget;
 
-            public ReadContext(List<SerializedType> refTypes, bool inRegistry)
+            public ReadContext(List<SerializedType> refTypes, bool inRegistry, ParseBudget budget = null)
             {
                 RefTypes = refTypes;
                 InRegistry = inRegistry;
+                Budget = budget;
             }
 
-            public ReadContext EnterRegistry() => new ReadContext(RefTypes, true);
+            public ReadContext EnterRegistry() => new ReadContext(RefTypes, true, Budget);
+        }
+
+        // 对象数据里剩下的字节数：数组 size 比它还大必然是错位后的垃圾数据，直接抛出防止死循环
+        private static long RemainingObjectBytes(EndianBinaryReader reader)
+            => reader is ObjectReader objectReader
+                ? objectReader.byteStart + objectReader.byteSize - objectReader.Position
+                : reader.Remaining;
+
+        private static void CheckArrayCount(EndianBinaryReader reader, int size, ParseBudget budget)
+        {
+            if (size < 0)
+            {
+                throw new EndOfStreamException($"negative array/map size {size} (typetree out of sync with the data)");
+            }
+            var remaining = RemainingObjectBytes(reader);
+            if (size > remaining)
+            {
+                throw new EndOfStreamException($"array/map size {size} exceeds the {remaining} bytes left in the object (typetree out of sync with the data)");
+            }
+            budget?.Tick(size);
         }
 
         public static string ReadTypeString(TypeTree m_Type, ObjectReader reader)
         {
             reader.Reset();
-            var str = ReadTypeString(m_Type.m_Nodes, reader, reader.assetsFile?.m_RefTypes);
-            var readed = reader.Position - reader.byteStart;
-            if (readed != reader.byteSize)
-            {
-                Logger.Info($"Error while read type, read {readed} bytes but expected {reader.byteSize} bytes");
-            }
-            return str;
+            return ReadTypeString(m_Type.m_Nodes, reader, reader.assetsFile?.m_RefTypes, new ParseBudget(DumpMaxTime, DumpMaxValues));
         }
 
         internal static string ReadTypeString(List<TypeTreeNode> m_Nodes, EndianBinaryReader reader, List<SerializedType> refTypes)
         {
+            return ReadTypeString(m_Nodes, reader, refTypes, null);
+        }
+
+        internal static string ReadTypeString(List<TypeTreeNode> m_Nodes, EndianBinaryReader reader, List<SerializedType> refTypes, ParseBudget budget)
+        {
             var sb = new StringBuilder();
-            var ctx = new ReadContext(refTypes, false);
-            for (int i = 0; i < m_Nodes.Count; i++)
+            var ctx = new ReadContext(refTypes, false, budget);
+            try
             {
-                ReadStringValue(sb, m_Nodes, reader, ref i, ctx, 0);
+                for (int i = 0; i < m_Nodes.Count; i++)
+                {
+                    if (sb.Length > DumpMaxChars)
+                    {
+                        sb.AppendLine($"[Dump 截断] 输出超过 {DumpMaxChars} 字符上限，已中断；以上为已读出的部分字段");
+                        break;
+                    }
+                    ReadStringValue(sb, m_Nodes, reader, ref i, ctx, 0);
+                }
+            }
+            catch (TypeTreeBudgetException e)
+            {
+                // 大对象（例如 HG 的 PsoInfo、错位的 Shader 尾部）Dump 到上限即返回部分文本，不卡预览
+                sb.AppendLine($"[Dump 截断] {e.Message}；以上为超限前已读出的字段");
             }
             return sb.ToString();
         }
@@ -67,6 +147,10 @@ namespace AssetStudio
         // the data node that it lays out
         private static void ReadStringValue(StringBuilder sb, List<TypeTreeNode> m_Nodes, EndianBinaryReader reader, ref int i, ReadContext ctx, int indent)
         {
+            if (sb.Length > DumpMaxChars)
+            {
+                throw new TypeTreeBudgetException($"Dump 输出超过 {DumpMaxChars} 字符上限，已中断");
+            }
             var m_Node = m_Nodes[i];
             var level = m_Node.m_Level + indent;
             var varTypeStr = m_Node.m_Type;
@@ -135,6 +219,7 @@ namespace AssetStudio
                         sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level)), varTypeStr, varNameStr);
                         sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level + 1)), "Array", "Array");
                         var size = reader.ReadInt32();
+                        CheckArrayCount(reader, size, ctx.Budget);
                         sb.AppendFormat("{0}{1} {2} = {3}\r\n", (new string('\t', level + 1)), "int", "size", size);
                         var map = GetNodes(m_Nodes, i);
                         i += map.Count - 1;
@@ -143,6 +228,7 @@ namespace AssetStudio
                         var second = GetNodes(map, next);
                         for (int j = 0; j < size; j++)
                         {
+                            ctx.Budget?.Tick();
                             sb.AppendFormat("{0}[{1}]\r\n", (new string('\t', level + 2)), j);
                             sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level + 2)), "pair", "data");
                             int tmp1 = 0;
@@ -156,6 +242,7 @@ namespace AssetStudio
                     {
                         append = false;
                         var size = reader.ReadInt32();
+                        CheckArrayCount(reader, size, ctx.Budget);
                         reader.ReadBytes(size);
                         i += 2;
                         sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level)), varTypeStr, varNameStr);
@@ -180,6 +267,7 @@ namespace AssetStudio
                             sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level)), varTypeStr, varNameStr);
                             sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level + 1)), "Array", "Array");
                             var size = reader.ReadInt32();
+                            CheckArrayCount(reader, size, ctx.Budget);
                             sb.AppendFormat("{0}{1} {2} = {3}\r\n", (new string('\t', level + 1)), "int", "size", size);
                             var vector = GetNodes(m_Nodes, i);
                             i += vector.Count - 1;
@@ -312,8 +400,17 @@ namespace AssetStudio
 
         public static OrderedDictionary ReadType(TypeTree m_Types, ObjectReader reader)
         {
+            return ReadType(m_Types, reader, out _);
+        }
+
+        /// <summary>
+        /// 按 typetree 读对象字段。complete 为 false 表示读到某个字段时错位了：该字段记为 null，
+        /// 后面的字段已跳过（字典里只有错位前读到的字段）。
+        /// </summary>
+        public static OrderedDictionary ReadType(TypeTree m_Types, ObjectReader reader, out bool complete)
+        {
             reader.Reset();
-            var obj = ReadType(m_Types.m_Nodes, reader, reader.assetsFile?.m_RefTypes);
+            var obj = ReadType(m_Types.m_Nodes, reader, reader.assetsFile?.m_RefTypes, out complete);
             var readed = reader.Position - reader.byteStart;
             if (readed != reader.byteSize)
             {
@@ -324,8 +421,19 @@ namespace AssetStudio
 
         internal static OrderedDictionary ReadType(List<TypeTreeNode> m_Nodes, EndianBinaryReader reader, List<SerializedType> refTypes)
         {
+            return ReadType(m_Nodes, reader, refTypes, out _, null);
+        }
+
+        internal static OrderedDictionary ReadType(List<TypeTreeNode> m_Nodes, EndianBinaryReader reader, List<SerializedType> refTypes, out bool complete)
+        {
+            return ReadType(m_Nodes, reader, refTypes, out complete, new ParseBudget(FallbackMaxTime, FallbackMaxValues));
+        }
+
+        internal static OrderedDictionary ReadType(List<TypeTreeNode> m_Nodes, EndianBinaryReader reader, List<SerializedType> refTypes, out bool complete, ParseBudget budget)
+        {
+            complete = true;
             var obj = new OrderedDictionary();
-            var ctx = new ReadContext(refTypes, false);
+            var ctx = new ReadContext(refTypes, false, budget);
             for (int i = 1; i < m_Nodes.Count; i++)
             {
                 var m_Node = m_Nodes[i];
@@ -342,6 +450,7 @@ namespace AssetStudio
                     Logger.Warning($"{objectReader?.assetsFile?.fileName} PathID {objectReader?.m_PathID}: error reading field '{varNameStr}' ({ex.Message}), the fields after it are left out");
                     // Store null for failed fields and continue
                     obj[varNameStr] = null;
+                    complete = false;
                     break; // Stop processing further fields as we're out of sync
                 }
             }
@@ -416,11 +525,13 @@ namespace AssetStudio
                         var next = 4 + first.Count;
                         var second = GetNodes(map, next);
                         var size = reader.ReadInt32();
+                        CheckArrayCount(reader, size, ctx.Budget);
                         var dic = new List<KeyValuePair<object, object>>();
                         for (int j = 0; j < size; j++)
                         {
                             int tmp1 = 0;
                             int tmp2 = 0;
+                            ctx.Budget?.Tick();
                             dic.Add(new KeyValuePair<object, object>(ReadValue(first, reader, ref tmp1, ctx), ReadValue(second, reader, ref tmp2, ctx)));
                         }
                         value = dic;
@@ -429,6 +540,7 @@ namespace AssetStudio
                 case "TypelessData":
                     {
                         var size = reader.ReadInt32();
+                        CheckArrayCount(reader, size, ctx.Budget);
                         value = reader.ReadBytes(size);
                         i += 2;
                         break;
@@ -448,6 +560,7 @@ namespace AssetStudio
                             var vector = GetNodes(m_Nodes, i);
                             i += vector.Count - 1;
                             var size = reader.ReadInt32();
+                            CheckArrayCount(reader, size, ctx.Budget);
                             if (TryReadPrimitiveArray(vector, reader, size, out var values, out _))
                             {
                                 value = new List<object>(values);
@@ -457,6 +570,7 @@ namespace AssetStudio
                             for (int j = 0; j < size; j++)
                             {
                                 int tmp = 3;
+                                ctx.Budget?.Tick();
                                 list.Add(ReadValue(vector, reader, ref tmp, ctx));
                             }
                             value = list;
@@ -509,6 +623,7 @@ namespace AssetStudio
                     for (long rid = 0; ; rid++)
                     {
                         int k = 0;
+                        ctx.Budget?.Tick();
                         var item = (OrderedDictionary)ReadValue(entry, reader, ref k, ctx);
                         if (IsTerminus(item["type"] as OrderedDictionary))
                             break;

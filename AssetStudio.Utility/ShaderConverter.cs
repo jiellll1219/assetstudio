@@ -1,4 +1,4 @@
-﻿using AssetStudio.PInvoke;
+using AssetStudio.PInvoke;
 using SharpGen.Runtime;
 using SpirV;
 using System;
@@ -36,6 +36,17 @@ namespace AssetStudio
             }
 
             return header + Encoding.UTF8.GetString(shader.m_Script);
+        }
+
+        /// <summary>
+        /// A shader whose m_ParsedForm was not read by the built-in class (an HG-modified shader read from its
+        /// type tree) binds to <see cref="SerializedShader"/> through <see cref="TypeTreeShaderBinder"/>; its
+        /// compiled programs (an HGSCLR blob streamed into a .resS) are not available, so the Program blocks
+        /// are left out and only the parsed form is rendered.
+        /// </summary>
+        public static string Convert(SerializedShader m_ParsedForm, ShaderCompilerPlatform[] platforms)
+        {
+            return header + ConvertSerializedShader(m_ParsedForm, platforms, null);
         }
 
         private static string ConvertSerializedShader(Shader shader)
@@ -181,6 +192,10 @@ namespace AssetStudio
         /// </summary>
         private static string ConvertSerializedProgram(SerializedProgram program, string name, ShaderCompilerPlatform[] platforms, ShaderProgram[] shaderPrograms, IReadOnlyDictionary<int, string> names)
         {
+            if (shaderPrograms == null)
+            {
+                return string.Empty;
+            }
             // Since 2021.1 the parameters all programs of a SerializedProgram share are kept once, here.
             var common = program?.m_CommonParameters != null ? ShaderSubProgramParameters.FromSerialized(program.m_CommonParameters, names) : null;
             string subPrograms = null;

@@ -1,4 +1,4 @@
-﻿using ZstdSharp;
+using ZstdSharp;
 using System;
 using System.Data;
 using System.IO;
@@ -635,15 +635,36 @@ namespace AssetStudio
                                 {
                                     NetEaseUtils.DecryptWithHeader(compressedBytesSpan);
                                 }
-                                if (Game.Type.IsArknightsEndfield() && i == 0)
-                                {
-                                    FairGuardUtils.Decrypt(compressedBytesSpan);
-                                }
                                 if (Game.Type.IsOPFP())
                                 {
                                     OPFPUtils.Decrypt(compressedBytesSpan, reader.FullPath);
                                 }
-                                var numWrite = LZ4.Instance.Decompress(compressedBytesSpan, uncompressedBytesSpan);
+                                var numWrite = 0;
+                                var plainOk = false;
+                                if (Game.Type.IsArknightsEndfield() && i == 0)
+                                {
+                                    // Repacked standard bundles are plain LZ4; HG originals may be
+                                    // FairGuard-encrypted. Try plain first, decrypt only on failure.
+                                    try
+                                    {
+                                        numWrite = LZ4.Instance.Decompress(compressedBytesSpan, uncompressedBytesSpan);
+                                        plainOk = numWrite == uncompressedSize;
+                                    }
+                                    catch (Exception)
+                                    {
+                                        // fall through to FairGuard path
+                                    }
+                                    if (!plainOk)
+                                    {
+                                        compressedBytesSpan = compressedBytes.AsSpan(0, compressedSize);
+                                        FairGuardUtils.Decrypt(compressedBytesSpan);
+                                        numWrite = LZ4.Instance.Decompress(compressedBytesSpan, uncompressedBytesSpan);
+                                    }
+                                }
+                                else
+                                {
+                                    numWrite = LZ4.Instance.Decompress(compressedBytesSpan, uncompressedBytesSpan);
+                                }
                                 if (numWrite != uncompressedSize)
                                 {
                                     throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {uncompressedSize} bytes");
