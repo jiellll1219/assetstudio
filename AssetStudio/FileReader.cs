@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using static AssetStudio.ImportHelper;
@@ -52,6 +52,21 @@ namespace AssetStudio
                 default:
                     {
                         Logger.Verbose("signature does not match any of the supported string signatures, attempting to check bytes signatures");
+                        // Endfield PC raw bundles have an opaque binary header instead of a text
+                        // signature. Detect them here so every game mode (including Normal) can
+                        // load and unpack them through the regular bundle pipeline.
+                        var streamLength = BaseStream.Length;
+                        if (streamLength >= EndfieldBundleCodec.HeaderSize)
+                        {
+                            Position = 0;
+                            var rawHeader = ReadBytes(EndfieldBundleCodec.HeaderSize);
+                            Position = 0;
+                            if (EndfieldBundleCodec.LooksLikeRawBundle(rawHeader, streamLength))
+                            {
+                                Logger.Verbose("Parsed signature matches Endfield raw bundle header");
+                                return FileType.BundleFile;
+                            }
+                        }
                         byte[] magic = ReadBytes(2);
                         Position = 0;
                         Logger.Verbose($"Parsed signature is {Convert.ToHexString(magic)}");

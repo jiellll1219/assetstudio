@@ -502,13 +502,25 @@ namespace AssetStudio
                         string revision;
                         if (Game == null || !(Game.Type.IsBH3Group() || Game.Type.IsBH3PrePre()))
                         {
-                            // Only the header is needed: a BundleFile would decompress every block,
-                            // and data.unity3d can hold the whole game.
                             reader.Position = 0;
-                            reader.ReadStringToNull(20); // signature
-                            reader.ReadUInt32();         // format version
-                            reader.ReadStringToNull(20); // "5.x.x"
-                            revision = reader.ReadStringToNull(64);
+                            var probe = reader.ReadBytes(EndfieldBundleCodec.HeaderSize);
+                            if (probe.Length == EndfieldBundleCodec.HeaderSize &&
+                                EndfieldBundleCodec.LooksLikeRawBundle(probe, reader.BaseStream.Length))
+                            {
+                                // Raw Endfield bundles carry the engine revision in their CAB node.
+                                reader.Position = 0;
+                                revision = new BundleFile(reader, Game).m_Header.unityRevision;
+                            }
+                            else
+                            {
+                                // Only the header is needed: a BundleFile would decompress every block,
+                                // and data.unity3d can hold the whole game.
+                                reader.Position = 0;
+                                reader.ReadStringToNull(20); // signature
+                                reader.ReadUInt32();         // format version
+                                reader.ReadStringToNull(20); // "5.x.x"
+                                revision = reader.ReadStringToNull(64);
+                            }
                         }
                         else
                         {

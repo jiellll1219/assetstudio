@@ -108,6 +108,7 @@ namespace AssetStudio
 
         private Game Game;
         private UnityCN UnityCN;
+        private readonly EndfieldDecodeOptions endfieldOptions;
 
         public Header m_Header;
         private List<Node> m_DirectoryInfo;
@@ -120,10 +121,25 @@ namespace AssetStudio
         // Where the bundle starts in the reader's stream: m_Header.size counts from here
         private readonly long bundleStart;
 
-        public BundleFile(FileReader reader, Game game)
+        public BundleFile(FileReader reader, Game game) : this(reader, game, null)
+        {
+        }
+
+        // endfieldOptions is only used by raw Endfield bundles (for example to
+        // install an extended block decoder for tag 0x780c); all other bundle
+        // formats ignore it.
+        public BundleFile(FileReader reader, Game game, EndfieldDecodeOptions endfieldOptions)
         {
             Game = game;
+            this.endfieldOptions = endfieldOptions;
             bundleStart = reader.Position;
+            // Arknights: Endfield PC raw bundles have no "UnityFS" signature.
+            // Detect them in the common bundle layer, independent of Game.Type.
+            if (EndfieldBundleCodec.TryParse(reader.BaseStream, out var endfieldBundle))
+            {
+                LoadEndfieldRawBundle(reader, endfieldBundle);
+                return;
+            }
             m_Header = ReadBundleHeader(reader);
             switch (m_Header.signature)
             {
@@ -156,6 +172,72 @@ namespace AssetStudio
                         ReadFiles(blocksStream, reader.FullPath);
                     }
                     break;
+            }
+        }
+
+        // Decodes a raw Endfield bundle straight into a regular blocks stream and
+        // then reuses ReadFiles, so node paths/offsets/sizes and external .resS
+        // streams reach the rest of AssetStudio unchanged.
+        private void LoadEndfieldRawBundle(FileReader reader, EndfieldRawBundle rawBundle)
+        {
+            Logger.Verbose($"Parsed Endfield raw bundle: table mode {rawBundle.TableMode}, " +
+                $"{rawBundle.Blocks.Count} block(s), {rawBundle.Nodes.Count} node(s), " +
+                $"{rawBundle.TotalUncompressedSize} decoded bytes");
+
+            m_BlocksInfo = new List<StorageBlock>(rawBundle.Blocks.Count);
+            foreach (var block in rawBundle.Blocks)
+            {
+                m_BlocksInfo.Add(new StorageBlock
+                {
+                    compressedSize = block.StoredSize,
+                    uncompressedSize = block.UncompressedSize,
+                    flags = block.IsStored ? 0 : (StorageBlockFlags)CompressionType.Lz4
+                });
+            }
+            m_DirectoryInfo = new List<Node>(rawBundle.Nodes.Count);
+            foreach (var node in rawBundle.Nodes)
+            {
+                m_DirectoryInfo.Add(new Node
+                {
+                    offset = node.Offset,
+                    size = node.Size,
+                    flags = 0,
+                    path = node.Path
+                });
+            }
+
+            Stream blocksStream;
+            if (rawBundle.TotalUncompressedSize >= int.MaxValue)
+            {
+                blocksStream = new FileStream(reader.FullPath + ".temp", FileMode.Create, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+            }
+            else
+            {
+                blocksStream = new MemoryStream((int)rawBundle.TotalUncompressedSize);
+            }
+
+            using (blocksStream)
+            {
+                EndfieldBundleCodec.DecodeTo(reader.BaseStream, rawBundle, blocksStream, endfieldOptions);
+                string unityRevision = null;
+                if (EndfieldBundleCodec.TryReadUnityRevision(blocksStream, rawBundle, out var detectedRevision))
+                {
+                    unityRevision = detectedRevision;
+                }
+                m_Header = new Header
+                {
+                    signature = "UnityFS",
+                    version = 6,
+                    unityVersion = unityRevision ?? string.Empty,
+                    unityRevision = unityRevision ?? string.Empty,
+                    size = rawBundle.DeclaredSize,
+                    compressedBlocksInfoSize = (uint)rawBundle.TableCompressedSize,
+                    uncompressedBlocksInfoSize = (uint)rawBundle.TableUncompressedSize,
+                    flags = ArchiveFlags.BlocksAndDirectoryInfoCombined |
+                        (rawBundle.TableMode == 3 ? (ArchiveFlags)CompressionType.Lz4 : 0)
+                };
+                blocksStream.Position = 0;
+                ReadFiles(blocksStream, reader.FullPath);
             }
         }
 
